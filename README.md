@@ -1,36 +1,94 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# CareCite
 
-## Getting Started
+**Quote-Backed Family Caregiver Handoff & Safety Ledger** — built on **AWS Amplify Gen 3** (Managed Postgres + Row-Level Security + Built-in Auth), **Amazon Bedrock** (`us.amazon.nova-2-lite-v1:0` via passwordless IAM integration), and **CiteMem** provenance invariants.
 
-First, run the development server:
+> Built for the **AWS Amplify Your Ideas Hackathon** (`#social-good`).
+
+---
+
+## Why CareCite Exists (The 2:00 AM Handoff Problem)
+
+Millions of families coordinate care for aging parents across scattered group texts, doctor portal messages, pharmacy labels, and hand-written notes. At 2:00 AM during an ER visit or shift handoff, caregivers face three dangerous failure modes with ordinary note apps and AI summaries:
+
+1. **Silent AI Hallucinations & Paraphrase Drift:** An LLM summarizes *"maybe ask Dr. Patel about lowering her pill"* into *"lowered dosage"* with no link back to who said it.
+2. **Authority Collapse:** A sibling's casual text (*"I think Mom stopped taking Eliquis?"*) silently overwrites a verified discharge instruction from the cardiologist.
+3. **Lethal Stale Summaries:** A family prints or pins a Care Summary on Sunday. On Tuesday, the doctor halves Lisinopril from `10mg` to `5mg`. On Friday, the pinned ER card still says `10mg`.
+
+---
+
+## How CareCite Solves It (CiteMem Invariants in Postgres + Bedrock)
+
+| Safety Invariant | How CareCite Enforces It |
+|---|---|
+| **Fail-Closed Verbatim Quote Gate** | Every medication, allergy, doctor order, routine, or watch item **must** cite an exact, character-for-character verbatim substring of an immutable source message — enforced in TypeScript (`src/lib/citemem.ts`) **and** at the database layer via a Postgres `BEFORE INSERT` trigger (`public.enforce_verbatim_quote()`). |
+| **Bounded Bedrock Self-Repair** | If Amazon Bedrock paraphrases a quote on turn 1, `/api/ai/extract` automatically feeds the exact quote-mismatch validation error back to Bedrock for a bounded self-repair turn so it copies the verbatim substring. |
+| **Caregiver `Verify` Lock** | Once a primary caregiver verifies a clinical order, informal sibling texts or `tentative` guesses are intercepted (`VERIFIED_LOCK_BLOCKED`) instead of silently overwriting verified instructions. |
+| **Append-Only Revision Trails** | Dosage changes (`10mg → 5mg`) never overwrite history — they append `rev 2` pointing `supersedes_id` to `rev 1` so anyone can inspect the complete timeline and highlighted source quotes. |
+| **Atomic `STALE` ER Handoff Card** | The printable 1-page Shift Handoff & Emergency Card stores `based_on_fact_ids`. A Postgres `AFTER INSERT OR UPDATE` trigger (`public.mark_handoff_cards_stale()`) atomically flips `handoff_cards.is_stale = true` in the same transaction whenever any underlying care fact changes — surfacing an unmistakable crimson **STALE** banner with exact inline quote diffs until rebuilt via Bedrock. |
+| **Strict Row-Level Security (RLS)** | All 5 Postgres tables enforce `auth.uid() = owner_id` RLS policies for private care circles, while the public **Eleanor Vance Judge Sandbox** runs zero-login right on the landing page. |
+
+---
+
+## Architecture
+
+- **Frontend:** Next.js 16 (App Router) + Tailwind CSS v4 + `@aws-amplifygen3/adapter-nextjs`
+- **Backend & Database:** AWS Amplify Gen 3 Managed Postgres (`migrations/20261213140300_create_carecite_ledger.sql`) + PostgREST Data API + Built-in Auth (`@aws-amplifygen3/backend-client-js`)
+- **AI Extraction & Handoff Synthesis:** First-party passwordless **Amazon Bedrock** integration (`aws amplifygen3 integration connect bedrock`) via Vercel AI SDK (`ai` v7 + `@ai-sdk/amazon-bedrock` + `fromNodeProviderChain()`) pinned to `us.amazon.nova-2-lite-v1:0`
+- **Cost & Abuse Guard:** Per-IP server-side sliding-window rate limiter on `/api/ai/*` routes
+
+---
+
+## Run Locally (AWS Amplify Gen 3 Stack)
+
+### Prerequisites
+- Node.js 22.12+ and npm
+- AWS CLI v2 (`2.43+` with `aws amplifygen3`) signed in via `aws login`
+- Docker (for the local Amplify Gen 3 Postgres + Auth stack)
+- AWS Agent Toolkit Amplify skill installed:
+  ```bash
+  aws agent-toolkit add-skill --skill-name aws-amplify
+  ```
+
+### Steps
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+# 1. Clone and install dependencies
+git clone https://github.com/madaxx01/carecite.git
+cd carecite
+npm install
+
+# 2. Run CiteMem provenance & invariant unit tests
+npm test
+
+# 3. Start the full local Amplify Gen 3 stack (Postgres + Auth + Next.js dev server)
+#    Automatically applies migrations/20261213140300_create_carecite_ledger.sql
+aws amplifygen3 local run
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open the printed `http://localhost:3000` URL to explore **Eleanor's Judge Sandbox** immediately or sign up to create private RLS-protected care circles backed by local Postgres.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### Deploy to AWS Amplify Gen 3 (Free Basic Plan)
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+# 1. Verify production build
+npm run build
 
-## Learn More
+# 2. Deploy preview environment (provisions hosting + Managed Postgres + Auth + migrations)
+aws amplifygen3 deploy
 
-To learn more about Next.js, take a look at the following resources:
+# 3. Connect passwordless Amazon Bedrock integration (pinned to Nova 2 Lite inference profile)
+aws amplifygen3 integration connect bedrock \
+  --name carecite_ai \
+  --app carecite \
+  --arn arn:aws:bedrock:us-east-1:<YOUR_ACCOUNT_ID>:inference-profile/us.amazon.nova-2-lite-v1:0 \
+  --env preview
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+# 4. Redeploy so the environment receives BEDROCK_REGION and BEDROCK_MODEL_ID
+aws amplifygen3 deploy
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+---
 
-## Deploy on Vercel
+## Disclaimer
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+CareCite is a family caregiver coordination and provenance tool. It does not provide medical advice, diagnosis, or treatment recommendations. Always verify medication or care changes with a licensed healthcare professional.
