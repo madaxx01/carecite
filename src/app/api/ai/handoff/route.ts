@@ -81,7 +81,7 @@ STRICT RULES:
 3. EVERY medication, dosage, allergy, or watch item in summary_lines MUST end with its exact provenance tag in brackets, e.g. [med:lisinopril rev 2].
 4. Clearly flag any "tentative" items as "(Unverified / Pending Doctor Confirmation)" and never present tentative guesses as confirmed medical orders.
 5. If a fact is "refuted", mention it only if relevant as discontinued/refuted.
-6. Put the top 2–4 life-safety alerts (severe allergies, blood thinners, hold criteria, recent dosage changes) in critical_alerts (short ALL-CAPS lead-in).
+6. Put the top 3–4 life-safety alerts (severe allergies, blood thinners/NSAID restrictions, pulse/BP hold criteria, and any recent dosage changes) in critical_alerts as clean, human-readable ALL-CAPS lead-ins WITHOUT [fact_key rev N] bracket tags inside critical_alerts. Preserve exact medication spellings (e.g. ELIQUIS, LISINOPRIL, METOPROLOL).
 7. NEVER invent dosages, schedules, or conditions not present in the facts.`;
 
   const prompt = `PATIENT: ${patientName}${patientDob ? ` (${patientDob})` : ""}
@@ -103,10 +103,13 @@ Return ONLY the JSON object.`;
     });
 
     const parsed = HandoffOutputSchema.parse(parseJson(text));
+    const cleanAlerts = parsed.critical_alerts
+      .map((a) => a.replace(/\s*\[[a-z0-9:_-]+\s+rev\s+\d+\]/gi, "").trim())
+      .filter((a) => a.length > 0);
     return Response.json({
       model_id: modelId,
       summary_text: parsed.summary_lines.join("\n"),
-      critical_alerts: parsed.critical_alerts,
+      critical_alerts: cleanAlerts,
       generated_at: new Date().toISOString(),
     });
   } catch (err) {
