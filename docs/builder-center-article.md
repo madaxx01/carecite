@@ -2,6 +2,7 @@
 
 **Category:** `#social-good`
 **Live App:** https://carecite.amplify.app
+**Demo Video:** https://youtu.be/b_sUeWj-e9Q
 **GitHub Repo:** https://github.com/madaxx01/carecite
 
 ---
