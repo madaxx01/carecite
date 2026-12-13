@@ -1,5 +1,7 @@
 # CareCite
 
+**Live App:** https://carecite.amplify.app
+
 **Quote-Backed Family Caregiver Handoff & Safety Ledger** — built on **AWS Amplify Gen 3** (Managed Postgres + Row-Level Security + Built-in Auth), **Amazon Bedrock** (`us.amazon.nova-2-lite-v1:0` via passwordless IAM integration), and **CiteMem** provenance invariants.
 
 > Built for the **AWS Amplify Your Ideas Hackathon** (`#social-good`).

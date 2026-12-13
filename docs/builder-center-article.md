@@ -1,8 +1,8 @@
 # CareCite: Stopping 2:00 AM Caregiver Medication Errors with Quote-Backed AI Memory on AWS Amplify Gen 3
 
 **Category:** `#social-good`
-**Live App:** *(Replace with your final Amplify Production URL)*
-**GitHub Repo:** `https://github.com/madaxx01/carecite`
+**Live App:** https://carecite.amplify.app
+**GitHub Repo:** https://github.com/madaxx01/carecite
 
 ---
 

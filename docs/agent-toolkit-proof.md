@@ -38,4 +38,5 @@ aws-cli/2.43.7 Python/3.14.10 Windows/11 exe/AMD64
    - `Model: us.amazon.nova-2-lite-v1:0`
    - `BEDROCK_REGION = us-east-1`
    - `BEDROCK_MODEL_ID = us.amazon.nova-2-lite-v1:0`
-5. **Cloud Deployment:** `aws amplifygen3 deploy` (`preview` verified live at `https://preview-wvrh--carecite.amplify.app`).
+   - Connected to `preview` and `production`
+5. **Cloud Deployment:** `aws amplifygen3 deploy -e production` (live at https://carecite.amplify.app, `db lint` 0 warnings / 0 errors).
