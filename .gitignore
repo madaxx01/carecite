@@ -43,3 +43,5 @@ next-env.d.ts
 
 .secrets/
 /amplify.local.json
+
+docs/media/*.mp4

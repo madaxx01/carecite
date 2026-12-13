@@ -6,6 +6,12 @@
 
 > Built for the **AWS Amplify Your Ideas Hackathon** (`#social-good`).
 
+![CareCite — Eleanor's Care Circle Overview](docs/media/carecite-overview.png)
+
+| Atomic `STALE` ER Handoff Diff | Fail-Closed Verbatim Quote Gate |
+|---|---|
+| ![Atomic STALE ER Card Diff](docs/media/carecite-stale-diff.png) | ![Fail-Closed Quote Gate](docs/media/carecite-quote-gate.png) |
+
 ---
 
 ## Why CareCite Exists (The 2:00 AM Handoff Problem)
