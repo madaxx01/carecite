@@ -1,18 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import {
-  AlertOctagon,
-  CheckCircle2,
-  FlaskConical,
-  Lock,
-  MessageSquarePlus,
-  Quote,
-  RefreshCw,
-  ShieldAlert,
-  Sparkles,
-  Wrench,
-} from "lucide-react";
+import { ArrowLeft, CheckCircle2, Lock, ShieldAlert, Sparkles } from "lucide-react";
+import { Modal } from "./AuthModal";
 import { DEMO_SCENARIOS, type DemoScenarioPreset } from "@/lib/demo-data";
 import { evaluateProposals } from "@/lib/citemem";
 import type {
@@ -26,6 +16,9 @@ import type {
 
 interface SourceComposerProps {
   existingFacts: CareFact[];
+  onClose: () => void;
+  initialScenario?: DemoScenarioPreset;
+  demo: boolean;
   onCommitSourceAndFacts: (payload: {
     origin: SourceOrigin;
     author_name: string;
@@ -48,13 +41,16 @@ const ORIGIN_OPTIONS: { value: SourceOrigin; label: string }[] = [
 
 export function SourceComposer({
   existingFacts,
+  initialScenario,
+  demo,
+  onClose,
   onCommitSourceAndFacts,
   onRecordTourStep,
 }: SourceComposerProps) {
-  const [origin, setOrigin] = useState<SourceOrigin>("portal_summary");
-  const [authorName, setAuthorName] = useState("Dr. Maya Patel, MD");
-  const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
+  const [origin, setOrigin] = useState<SourceOrigin>(initialScenario?.origin ?? "portal_summary");
+  const [authorName, setAuthorName] = useState(initialScenario?.author_name ?? "");
+  const [title, setTitle] = useState(initialScenario?.title ?? "");
+  const [body, setBody] = useState(initialScenario?.body ?? "");
   const [extracting, setExtracting] = useState(false);
   const [committing, setCommitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -108,7 +104,7 @@ export function SourceComposer({
           accepted: evalRes.accepted,
           blocked: evalRes.blocked,
           conflicts: evalRes.conflicts,
-          note: "Simulated AI Hallucination Test: Notice how CiteMem's fail-closed Verbatim Quote Gate immediately BLOCKED the unquoted blood-thinner claim while permitting the verbatim pillbox quote.",
+          note: "This simulation checks two claims against the same message. Only the pillbox quote appears in the original text.",
         },
         overriddenKeys: new Set(),
       });
@@ -143,6 +139,7 @@ export function SourceComposer({
         setError(data.error || "Extraction failed.");
         return;
       }
+      if (data.blocked?.length || data.conflicts?.length) onRecordTourStep?.("quote_gate");
       setPreview({
         result: data as ExtractionApiResponse,
         overriddenKeys: new Set(),
@@ -205,9 +202,7 @@ export function SourceComposer({
         onRecordTourStep?.("quote_gate");
       }
 
-      setBody("");
-      setTitle("");
-      setPreview(null);
+      onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save care update.");
     } finally {
@@ -215,329 +210,120 @@ export function SourceComposer({
     }
   }
 
+  const result = preview?.result;
+  const blocked = result?.blocked.filter((item) => item.event_type === "quote_gate_blocked") ?? [];
+  const busy = extracting || committing;
+
   return (
-    <section className="no-print rounded-2xl border border-[#D6E1DE] bg-white p-5 shadow-xs">
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#E6F4F1] text-[#0F5C5C]">
-            <MessageSquarePlus className="h-4 w-4" />
-          </div>
-          <div>
-            <h2 className="text-sm font-bold text-[#132624]">
-              Log Care Update &amp; Extract Citations
-            </h2>
-            <p className="text-[11px] text-[#5B726D]">
-              Amazon Bedrock + CiteMem Verbatim Quote Gate
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* 1-Click Scenario Chips */}
-      <div className="mb-4 space-y-1.5">
-        <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#556E69]">
-          <FlaskConical className="h-3.5 w-3.5 text-[#0F5C5C]" />
-          Try a 1-Click Live Scenario
-        </div>
-        <div className="grid gap-2">
-          {DEMO_SCENARIOS.map((preset) => (
-            <button
-              key={preset.id}
-              type="button"
-              onClick={() => loadScenario(preset)}
-              className="group rounded-xl border border-[#DCE6E3] bg-[#F8FBFA] px-3 py-2 text-left transition hover:border-[#0F5C5C]/50 hover:bg-[#EFF7F5]"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-[#16302D] group-hover:text-[#0F5C5C]">
-                  {preset.label}
-                </span>
-                <span
-                  className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                    preset.id === "dosage-change"
-                      ? "bg-red-100 text-red-800"
-                      : preset.id === "sibling-guess"
-                      ? "bg-amber-100 text-amber-900"
-                      : "bg-purple-100 text-purple-900"
-                  }`}
-                >
-                  {preset.badge}
-                </span>
-              </div>
-              <p className="mt-0.5 text-[11px] leading-snug text-[#5B726D]">
-                {preset.description}
-              </p>
-            </button>
+    <Modal
+      key={preview ? "review" : "edit"}
+      title={preview ? "Review care updates" : "Add source"}
+      onClose={onClose}
+      busy={busy}
+      className="wide"
+    >
+      {preview && result ? (
+        <div className="form">
+          <p className="caption">{result.model_id} · {result.repair_attempts} repair attempts</p>
+          {result.note && <p className="notice">{result.note}</p>}
+          {blocked.map(({ proposal, reason }, index) => (
+            <section className="notice error" key={index}>
+              <h3><ShieldAlert size={17} /> Blocked · Quote missing from source</h3>
+              <strong>{proposal.title} — {proposal.value_text}</strong>
+              <p>Unmatched quote “{proposal.evidence_quote}”</p>
+              <p>{reason}</p>
+            </section>
           ))}
-        </div>
-      </div>
-
-      {/* Form */}
-      <form onSubmit={handleExtract} className="space-y-3">
-        <div className="grid gap-2.5 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-[11px] font-semibold text-[#4A615D]">
-              Source Type
-            </label>
-            <select
-              value={origin}
-              onChange={(e) => setOrigin(e.target.value as SourceOrigin)}
-              className="w-full rounded-xl border border-[#D4DFDC] bg-[#FAFDFC] px-2.5 py-2 text-xs font-medium text-[#172321] outline-none focus:border-[#0F5C5C] focus:bg-white"
-            >
-              {ORIGIN_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
+          {result.conflicts.map(({ proposal, conflict }, index) => {
+            const override = preview.overriddenKeys.has(proposal.fact_key);
+            return (
+              <section className="notice warning" key={index}>
+                <h3><Lock size={16} /> Verified lock · {proposal.title}</h3>
+                <p>{conflict?.reason}</p>
+                <p><strong>Verified</strong> · {conflict?.existing_value}</p>
+                <p><strong>Proposed</strong> · {proposal.value_text}</p>
+                <p>“{proposal.evidence_quote}”</p>
+                <button className="btn" disabled={busy} aria-pressed={override} onClick={() => toggleOverrideConflict(proposal.fact_key)}>
+                  {override ? "Undo override" : "Override verified lock"}
+                </button>
+                <p>{override ? "Saving will add the proposed revision." : "The verified record will stay unchanged."}</p>
+              </section>
+            );
+          })}
+          {result.accepted.length > 0 && (
+            <section className="review-list">
+              <h3><CheckCircle2 size={17} /> Matched source quotes ({result.accepted.length})</h3>
+              {result.accepted.map(({ proposal, quote_start, quote_end }, index) => (
+                <article key={index}>
+                  <strong>{proposal.title}</strong> · {proposal.status}
+                  <p>{proposal.value_text}</p>
+                  <blockquote>“{proposal.evidence_quote}”</blockquote>
+                  <p className="caption">{proposal.fact_key} · Characters {quote_start}–{quote_end}</p>
+                </article>
               ))}
-            </select>
-          </div>
-          <div>
-            <label className="mb-1 block text-[11px] font-semibold text-[#4A615D]">
-              Author / Source
-            </label>
-            <input
-              type="text"
-              value={authorName}
-              onChange={(e) => setAuthorName(e.target.value)}
-              placeholder="Dr. Maya Patel / Marcus"
-              className="w-full rounded-xl border border-[#D4DFDC] bg-[#FAFDFC] px-2.5 py-2 text-xs text-[#172321] outline-none focus:border-[#0F5C5C] focus:bg-white"
-            />
+            </section>
+          )}
+          {!result.accepted.length && !result.blocked.length && !result.conflicts.length && (
+            <p>No new facts found. You can still save this message to Sources.</p>
+          )}
+          {error && <p className="notice error" role="alert">{error}</p>}
+          <div className="flex justify-between gap-2 flex-wrap">
+            <button className="btn" disabled={busy} onClick={() => { setPreview(null); setError(null); }}>
+              <ArrowLeft size={16} /> Edit source
+            </button>
+            <button className="btn primary" disabled={busy} onClick={handleCommit}>
+              {committing ? "Saving…" : "Save to ledger"}
+            </button>
           </div>
         </div>
-
-        <div>
-          <label className="mb-1 block text-[11px] font-semibold text-[#4A615D]">
-            Paste Messy Family Text, Portal Note, or Prescription Label
-          </label>
-          <textarea
-            rows={4}
-            value={body}
-            onChange={(e) => {
-              setBody(e.target.value);
-              if (preview) setPreview(null);
-            }}
-            placeholder="Paste a doctor portal note, pharmacy instruction, or sibling group text..."
-            className="w-full rounded-xl border border-[#D4DFDC] bg-[#FAFDFC] p-3 text-xs leading-relaxed text-[#172321] outline-none transition focus:border-[#0F5C5C] focus:bg-white focus:ring-2 focus:ring-[#0F5C5C]/15"
-          />
-        </div>
-
-        {error && (
-          <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-800">
-            {error}
-          </div>
-        )}
-
-        <button
-          type="submit"
-          disabled={extracting || body.trim().length < 5}
-          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0F5C5C] px-4 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#0B4949] disabled:cursor-not-allowed disabled:opacity-55"
-        >
-          {extracting ? (
-            <>
-              <RefreshCw className="h-4 w-4 animate-spin" />
-              Extracting &amp; Verifying Quotes via Bedrock...
-            </>
-          ) : (
-            <>
-              <Sparkles className="h-4 w-4" />
-              Extract Quote-Backed Facts (Amazon Bedrock)
-            </>
-          )}
-        </button>
-      </form>
-
-      {/* CiteMem Verification Preview */}
-      {preview && (
-        <div className="mt-4 space-y-3 rounded-2xl border border-[#C8DBD6] bg-[#F8FBFA] p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-bold text-[#132624]">
-              CiteMem Provenance Gate Review
-            </span>
-            <div className="flex items-center gap-1.5 font-mono text-[10px] text-[#556B67]">
-              <span>{preview.result.model_id}</span>
-              {preview.result.repair_attempts > 0 && (
-                <span className="inline-flex items-center gap-1 rounded bg-teal-100 px-1.5 py-0.5 font-semibold text-teal-900">
-                  <Wrench className="h-3 w-3" />
-                  Self-Repaired ({preview.result.repair_attempts})
-                </span>
-              )}
-            </div>
-          </div>
-
-          {preview.result.note && (
-            <p className="rounded-xl border border-purple-200 bg-purple-50 px-3 py-2 text-xs text-purple-950">
-              {preview.result.note}
-            </p>
-          )}
-
-          {/* Accepted Claims */}
-          {preview.result.accepted.length > 0 && (
-            <div className="space-y-2">
-              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-emerald-900">
-                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                Passed Verbatim Quote Gate ({preview.result.accepted.length})
-              </div>
-              {preview.result.accepted.map((item, idx) => (
-                <div
-                  key={`${item.proposal.fact_key}-${idx}`}
-                  className="rounded-xl border border-emerald-200 bg-white p-3"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <span className="text-xs font-bold text-[#132624]">
-                      {item.proposal.title}
-                    </span>
-                    <div className="flex items-center gap-1">
-                      <span className="rounded bg-[#EEF4F2] px-1.5 py-0.5 font-mono text-[10px] text-[#35524D]">
-                        {item.proposal.fact_key}
-                      </span>
-                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-900">
-                        {item.proposal.status}
-                      </span>
-                    </div>
-                  </div>
-                  <p className="mt-1 text-xs font-medium text-[#2A423E]">
-                    {item.proposal.value_text}
-                  </p>
-                  <div className="mt-1.5 flex items-start gap-1.5 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-950">
-                    <Quote className="mt-0.5 h-3 w-3 shrink-0 text-amber-700" />
-                    <span className="font-editorial italic">
-                      &ldquo;{item.proposal.evidence_quote}&rdquo;
-                    </span>
-                    <span className="ml-auto shrink-0 font-mono text-[10px] text-amber-800">
-                      [{item.quote_start}..{item.quote_end}]
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Verified Lock Conflicts */}
-          {preview.result.conflicts.length > 0 && (
-            <div className="space-y-2">
-              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-amber-900">
-                <Lock className="h-3.5 w-3.5 text-amber-600" />
-                Verified Lock Intercepted ({preview.result.conflicts.length})
-              </div>
-              {preview.result.conflicts.map((item, idx) => {
-                const isOverridden = preview.overriddenKeys.has(
-                  item.proposal.fact_key
-                );
-                return (
-                  <div
-                    key={`${item.proposal.fact_key}-conflict-${idx}`}
-                    className="rounded-xl border border-amber-300 bg-amber-50/80 p-3"
+      ) : (
+        <>
+          <p className="intro">Check a note or message for care updates. You’ll review the exact quotes before saving.</p>
+          <details className="presets" open={demo}>
+              <summary>Try a demo scenario</summary>
+              {!demo && <p>These examples use Eleanor’s sample data. Saving adds it to the current private circle.</p>}
+              <div className="flex flex-wrap gap-2">
+                {DEMO_SCENARIOS.map((preset, index) => (
+                  <button
+                    type="button" className="filter" key={preset.id} disabled={busy}
+                    title={preset.description} aria-pressed={body === preset.body}
+                    onClick={() => loadScenario(preset)}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <span className="text-xs font-bold text-amber-950">
-                          Protected Order: {item.proposal.title}
-                        </span>
-                        <p className="mt-0.5 text-[11px] text-amber-900">
-                          {item.conflict?.reason}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="mt-2 rounded-lg bg-white/90 px-2.5 py-1.5 text-[11px]">
-                      <div className="text-[#4E6460]">
-                        <strong>Kept Verified:</strong> {item.conflict?.existing_value}
-                      </div>
-                      <div className="mt-0.5 text-amber-950">
-                        <strong>Incoming Guess:</strong> {item.proposal.value_text}
-                      </div>
-                    </div>
-                    <div className="mt-2 flex items-center justify-between">
-                      <span className="text-[10px] font-medium text-amber-900">
-                        {isOverridden
-                          ? "Caregiver override enabled — will append revision"
-                          : "Safe default: verified order stays untouched"}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          toggleOverrideConflict(item.proposal.fact_key)
-                        }
-                        className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
-                          isOverridden
-                            ? "bg-amber-800 text-white"
-                            : "border border-amber-400 bg-white text-amber-900 hover:bg-amber-100"
-                        }`}
-                      >
-                        {isOverridden ? "Keep Locked Instead" : "Caregiver Override"}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Hard-Blocked Quote Gate Hallucinations */}
-          {preview.result.blocked.filter(
-            (b) => b.event_type === "quote_gate_blocked"
-          ).length > 0 && (
-            <div className="space-y-2">
-              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-red-900">
-                <AlertOctagon className="h-3.5 w-3.5 text-red-600" />
-                Blocked by Verbatim Quote Gate (
-                {
-                  preview.result.blocked.filter(
-                    (b) => b.event_type === "quote_gate_blocked"
-                  ).length
-                }
-                )
-              </div>
-              {preview.result.blocked
-                .filter((b) => b.event_type === "quote_gate_blocked")
-                .map((item, idx) => (
-                  <div
-                    key={`blocked-${idx}`}
-                    className="rounded-xl border border-red-300 bg-red-50 p-3 text-xs text-red-950"
-                  >
-                    <div className="flex items-center gap-1.5 font-bold text-red-900">
-                      <ShieldAlert className="h-4 w-4 text-red-600" />
-                      REJECTED: {item.proposal.title} — {item.proposal.value_text}
-                    </div>
-                    <p className="mt-1 text-[11px] text-red-800">
-                      Fabricated quote: &ldquo;{item.proposal.evidence_quote}&rdquo;
-                    </p>
-                    <p className="mt-1 text-[11px] font-medium text-red-900">
-                      {item.reason}
-                    </p>
-                  </div>
+                    {["Dosage change", "Verified lock", "Quote check"][index]}
+                  </button>
                 ))}
-            </div>
-          )}
-
-          {preview.result.accepted.length === 0 &&
-            preview.result.conflicts.length === 0 &&
-            preview.result.blocked.length === 0 && (
-              <p className="text-xs text-[#556B67]">
-                No new clinical facts detected — you can still save this message to
-                the immutable source timeline.
-              </p>
-            )}
-
-          <div className="flex items-center justify-end gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => setPreview(null)}
-              className="rounded-xl border border-[#D4DFDC] bg-white px-3 py-1.5 text-xs font-semibold text-[#4D635F] hover:bg-[#F3F6F5]"
-            >
-              Discard
-            </button>
-            <button
-              type="button"
-              disabled={committing}
-              onClick={handleCommit}
-              className="rounded-xl bg-[#0F5C5C] px-4 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#0B4949] disabled:opacity-60"
-            >
-              {committing
-                ? "Committing to Ledger..."
-                : "Commit Source & Verified Facts"}
-            </button>
-          </div>
-        </div>
+              </div>
+          </details>
+          <form onSubmit={handleExtract}>
+            <fieldset className="form" disabled={busy}>
+              <div className="fields">
+                <label>
+                  Source type
+                  <select value={origin} onChange={(e) => setOrigin(e.target.value as SourceOrigin)}>
+                    {ORIGIN_OPTIONS.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+                  </select>
+                </label>
+                <label>
+                  Author
+                  <input value={authorName} onChange={(e) => setAuthorName(e.target.value)} placeholder="Doctor, caregiver or pharmacy" />
+                </label>
+              </div>
+              <label>
+                Title (optional)
+                <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="What’s this update about?" />
+              </label>
+              <label>
+                Original message
+                <textarea rows={5} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Paste the full text here…" />
+              </label>
+              {error && <p className="notice error" role="alert">{error}</p>}
+              <button type="submit" className="btn primary" disabled={busy || body.trim().length < 5}>
+                <Sparkles size={17} /> {extracting ? "Checking quotes…" : "Extract with Amazon Bedrock"}
+              </button>
+            </fieldset>
+          </form>
+        </>
       )}
-    </section>
+    </Modal>
   );
 }

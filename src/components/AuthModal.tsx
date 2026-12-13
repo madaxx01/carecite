@@ -1,8 +1,51 @@
 "use client";
 
-import { useState } from "react";
-import { Lock, Mail, ShieldCheck, User, X } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ShieldCheck, X } from "lucide-react";
 import { getAmplifyBackend, hasAmplifyBackendConfig } from "@/lib/amplify-client";
+
+// Native dialogs keep keyboard focus inside the active panel and restore it on close.
+export function Modal({
+  title, children, onClose, className = "", busy = false,
+}: {
+  title: string;
+  children: ReactNode;
+  onClose: () => void;
+  className?: string;
+  busy?: boolean;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+
+  return (
+    <dialog
+      ref={ref}
+      aria-label={title}
+      className={`modal no-print ${className}`}
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!busy) onClose();
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget && !busy) onClose();
+      }}
+    >
+      <div className="dialog-body">
+        <div className="dialog-heading">
+          <h2>{title}</h2>
+          <button type="button" className="icon-button" aria-label="Close" disabled={busy} onClick={onClose}>
+            <X size={20} />
+          </button>
+        </div>
+        {children}
+      </div>
+    </dialog>
+  );
+}
 
 interface AuthModalProps {
   open: boolean;
@@ -29,7 +72,7 @@ function mapAuthError(code?: string, message?: string): string {
 }
 
 export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps) {
-  const [mode, setMode] = useState<"signin" | "signup">("signup");
+  const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -114,150 +157,52 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps) {
     }
   }
 
+  const signingIn = mode === "signin";
   return (
-    <div className="no-print fixed inset-0 z-50 flex items-center justify-center bg-[#0F2422]/50 p-4 backdrop-blur-xs">
-      <div className="relative w-full max-w-md rounded-2xl border border-[#D8E2DF] bg-white p-6 shadow-2xl">
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close sign-in dialog"
-          className="absolute right-4 top-4 rounded-lg p-1.5 text-[#5D726E] transition hover:bg-[#F1F5F4] hover:text-[#172321]"
-        >
-          <X className="h-5 w-5" />
-        </button>
-
-        <div className="mb-5 flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#E6F4F1] text-[#0F5C5C]">
-            <ShieldCheck className="h-6 w-6" />
-          </div>
-          <div>
-            <h2 className="font-editorial text-xl font-semibold text-[#132624]">
-              {mode === "signup"
-                ? "Create Your Private Care Circle"
-                : "Sign In to CareCite"}
-            </h2>
-            <p className="text-xs text-[#556B67]">
-              AWS Amplify Gen 3 Auth • Postgres Row-Level Security (RLS)
-            </p>
-          </div>
-        </div>
-
-        <div className="mb-5 grid grid-cols-2 rounded-xl bg-[#F2F6F5] p-1 text-sm font-medium">
+    <Modal title={signingIn ? "Sign in to CareCite" : "Create your account"} onClose={onClose} busy={busy}>
+      <p className="intro">Keep your family’s records in a private care circle.</p>
+      <div className="switch">
+        {(["signin", "signup"] as const).map((option) => (
           <button
-            type="button"
-            onClick={() => {
-              setMode("signup");
-              setError(null);
-            }}
-            className={`rounded-lg py-1.5 transition ${
-              mode === "signup"
-                ? "bg-white text-[#0F5C5C] shadow-xs"
-                : "text-[#5B706C] hover:text-[#172321]"
-            }`}
-          >
-            Create Account
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode("signin");
-              setError(null);
-            }}
-            className={`rounded-lg py-1.5 transition ${
-              mode === "signin"
-                ? "bg-white text-[#0F5C5C] shadow-xs"
-                : "text-[#5B706C] hover:text-[#172321]"
-            }`}
-          >
-            Sign In
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-3.5">
-          {mode === "signup" && (
-            <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-[#4D635F]">
-                Caregiver Name
-              </label>
-              <div className="relative">
-                <User className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[#748B87]" />
-                <input
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Sarah Vance"
-                  className="w-full rounded-xl border border-[#D4DFDC] bg-[#FAFDFC] py-2 pl-9 pr-3 text-sm text-[#172321] outline-none transition focus:border-[#0F5C5C] focus:bg-white focus:ring-2 focus:ring-[#0F5C5C]/15"
-                />
-              </div>
-            </div>
-          )}
-
-          <div>
-            <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-[#4D635F]">
-              Email Address
-            </label>
-            <div className="relative">
-              <Mail className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[#748B87]" />
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="caregiver@family.org"
-                className="w-full rounded-xl border border-[#D4DFDC] bg-[#FAFDFC] py-2 pl-9 pr-3 text-sm text-[#172321] outline-none transition focus:border-[#0F5C5C] focus:bg-white focus:ring-2 focus:ring-[#0F5C5C]/15"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-[#4D635F]">
-              Password
-            </label>
-            <div className="relative">
-              <Lock className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[#748B87]" />
-              <input
-                type="password"
-                required
-                minLength={8}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="At least 8 characters"
-                className="w-full rounded-xl border border-[#D4DFDC] bg-[#FAFDFC] py-2 pl-9 pr-3 text-sm text-[#172321] outline-none transition focus:border-[#0F5C5C] focus:bg-white focus:ring-2 focus:ring-[#0F5C5C]/15"
-              />
-            </div>
-          </div>
-
-          {error && (
-            <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-800">
-              {error}
-            </div>
-          )}
-          {info && (
-            <div className="rounded-xl border border-teal-200 bg-teal-50 px-3.5 py-2.5 text-xs font-medium text-teal-900">
-              {info}
-            </div>
-          )}
-
-          <button
-            type="submit"
+            key={option}
             disabled={busy}
-            className="w-full rounded-xl bg-[#0F5C5C] py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[#0B4949] disabled:cursor-not-allowed disabled:opacity-60"
+            aria-pressed={mode === option}
+            onClick={() => {
+              setMode(option);
+              setError(null);
+              setInfo(null);
+            }}
           >
-            {busy
-              ? "Connecting to Amplify Auth..."
-              : mode === "signup"
-              ? "Create Private Account"
-              : "Sign In"}
+            {option === "signin" ? "Sign in" : "Create account"}
           </button>
-        </form>
-
-        <p className="mt-4 text-center text-[11px] leading-relaxed text-[#667B77]">
-          Every care circle you create is isolated by Postgres Row-Level Security
-          (`auth.uid() = owner_id`) and protected by database-level CiteMem quote
-          triggers.
-        </p>
+        ))}
       </div>
-    </div>
+      <form onSubmit={handleSubmit} className="form">
+        {!signingIn && (
+          <label>
+            Caregiver name
+            <input required autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Full name" />
+          </label>
+        )}
+        <label>
+          Email address
+          <input required type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" />
+        </label>
+        <label>
+          Password
+          <input
+            required type="password" minLength={8} value={password}
+            autoComplete={signingIn ? "current-password" : "new-password"}
+            onChange={(e) => setPassword(e.target.value)} placeholder="At least 8 characters"
+          />
+        </label>
+        {error && <p className="notice error" role="alert">{error}</p>}
+        {info && <p className="notice" role="status">{info}</p>}
+        <button type="submit" disabled={busy} className="btn primary">
+          {busy ? "Connecting…" : signingIn ? "Sign in" : "Create account"}
+        </button>
+      </form>
+      <p className="caption inline-note"><ShieldCheck size={16} /> Account access is managed by AWS Amplify.</p>
+    </Modal>
   );
 }

@@ -2,25 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Activity,
-  AlertOctagon,
-  BookOpenCheck,
-  CheckCircle2,
-  Database,
-  FileText,
-  HeartPulse,
-  Lock,
-  LogIn,
-  LogOut,
-  Pill,
-  Plus,
-  Quote,
-  RotateCcw,
-  ShieldAlert,
-  ShieldCheck,
-  Sparkles,
-  Stethoscope,
-  UserCircle2,
+  Activity, ArrowRight, ArrowUpRight, BadgeCheck, BookOpenCheck, CalendarDays, Check,
+  ChevronDown, ChevronRight, CirclePlay, FileText, Files, LayoutGrid, Lock, LogIn,
+  LogOut, Pill, Plus, Quote, RotateCcw, ShieldAlert, ShieldCheck, Stethoscope, X,
 } from "lucide-react";
 import { getAmplifyBackend, hasAmplifyBackendConfig } from "@/lib/amplify-client";
 import {
@@ -35,7 +19,7 @@ import {
   updateFactStatusInPostgres,
 } from "@/lib/care-repository";
 import { buildBasedOnSnapshots, verifyVerbatimQuote } from "@/lib/citemem";
-import { createEleanorDemoBundle } from "@/lib/demo-data";
+import { createEleanorDemoBundle, DEMO_SCENARIOS, type DemoScenarioPreset } from "@/lib/demo-data";
 import type {
   BlockedProposalResult,
   CareCircle,
@@ -48,8 +32,8 @@ import type {
   SourceOrigin,
   VerifiedProposalResult,
 } from "@/lib/types";
-import { AuthModal } from "./AuthModal";
-import { EvidenceDrawer } from "./EvidenceDrawer";
+import { AuthModal, Modal } from "./AuthModal";
+import { EvidenceDrawer, FactBadge } from "./EvidenceDrawer";
 import { HandoffCardPanel } from "./HandoffCardPanel";
 import { NewCircleModal } from "./NewCircleModal";
 import { SourceComposer } from "./SourceComposer";
@@ -62,45 +46,45 @@ interface AuthUser {
   name?: string;
 }
 
-const CATEGORY_META: Record<
-  FactCategory,
-  { label: string; icon: typeof Pill; accent: string }
-> = {
-  medication: {
-    label: "Medication",
-    icon: Pill,
-    accent: "text-[#0F5C5C] bg-[#E6F4F1]",
-  },
-  allergy: {
-    label: "Allergy",
-    icon: ShieldAlert,
-    accent: "text-red-700 bg-red-100",
-  },
-  doctor_order: {
-    label: "Doctor Order",
-    icon: Stethoscope,
-    accent: "text-indigo-700 bg-indigo-100",
-  },
-  routine: {
-    label: "Routine",
-    icon: BookOpenCheck,
-    accent: "text-emerald-700 bg-emerald-100",
-  },
-  symptom: {
-    label: "Symptom / Watch",
-    icon: Activity,
-    accent: "text-amber-800 bg-amber-100",
-  },
+const categories = {
+  medication: { label: "Medications", icon: Pill },
+  allergy: { label: "Allergies", icon: ShieldAlert },
+  doctor_order: { label: "Orders", icon: Stethoscope },
+  symptom: { label: "Watch", icon: Activity },
+  routine: { label: "Routines", icon: BookOpenCheck },
 };
+
+const pages = [
+  { name: "Overview", icon: LayoutGrid },
+  { name: "Sources", icon: Files },
+  { name: "Safety log", icon: ShieldCheck },
+] as const;
+
+const sourceLabels: Record<SourceOrigin, string> = {
+  doctor_note: "Doctor’s note",
+  pharmacy: "Pharmacy",
+  caregiver_text: "Family text",
+  portal_summary: "Patient portal",
+  discharge: "Discharge",
+};
+
+function shortDate(date: string) {
+  return new Date(date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
 
 export function CareCiteWorkspace() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [page, setPage] = useState<(typeof pages)[number]["name"]>("Overview");
+  const [panel, setPanel] = useState<"circles" | "profile" | "tour" | "composer" | null>(null);
+  const [scenario, setScenario] = useState<DemoScenarioPreset>();
+  const [expanded, setExpanded] = useState(false);
   const [newCircleModalOpen, setNewCircleModalOpen] = useState(false);
 
   // Mode: "sandbox" (Eleanor's instant public Judge Sandbox) OR "cloud" (Amplify Gen 3 Postgres + RLS)
   const [mode, setMode] = useState<"sandbox" | "cloud">("sandbox");
+  const [sandboxLoaded, setSandboxLoaded] = useState(false);
   const [userCircles, setUserCircles] = useState<CareCircle[]>([]);
   const [activeCircleId, setActiveCircleId] = useState<string | null>(null);
 
@@ -144,6 +128,7 @@ export function CareCiteWorkspace() {
     let cancelled = false;
     Promise.resolve().then(() => {
       if (cancelled) return;
+      setSandboxLoaded(true);
       try {
         const saved = window.localStorage.getItem(SANDBOX_STORAGE_KEY);
         if (saved) {
@@ -163,13 +148,13 @@ export function CareCiteWorkspace() {
 
   // Persist sandbox edits cleanly
   useEffect(() => {
-    if (mode !== "sandbox") return;
+    if (!sandboxLoaded || mode !== "sandbox") return;
     try {
       window.localStorage.setItem(SANDBOX_STORAGE_KEY, JSON.stringify(bundle));
     } catch {
       // Ignore quota errors
     }
-  }, [bundle, mode]);
+  }, [bundle, mode, sandboxLoaded]);
 
   // Load signed-in user's RLS-protected Postgres circles
   const refreshUserCircles = useCallback(
@@ -189,6 +174,7 @@ export function CareCiteWorkspace() {
             setActiveCircleId(targetId);
             setBundle(loaded.bundle);
             setMode("cloud");
+            resetView();
           }
         }
       } finally {
@@ -230,6 +216,7 @@ export function CareCiteWorkspace() {
 
   function switchToSandbox() {
     setMode("sandbox");
+    resetView();
     setActiveCircleId(null);
     try {
       const saved = window.localStorage.getItem(SANDBOX_STORAGE_KEY);
@@ -247,6 +234,7 @@ export function CareCiteWorkspace() {
     const fresh = createEleanorDemoBundle();
     setBundle(fresh);
     setMode("sandbox");
+    resetView();
     try {
       window.localStorage.removeItem(SANDBOX_STORAGE_KEY);
     } catch {
@@ -258,7 +246,7 @@ export function CareCiteWorkspace() {
       stale_card: false,
       refresh: false,
     });
-    showToast("success", "Reset Eleanor's Care Circle sandbox to initial state.");
+    showToast("success", "Eleanor’s demo circle has been reset.");
   }
 
   async function handleSelectCloudCircle(circleId: string) {
@@ -272,6 +260,7 @@ export function CareCiteWorkspace() {
       setActiveCircleId(circleId);
       setBundle(loaded);
       setMode("cloud");
+      resetView();
     } finally {
       setLoadingCloud(false);
     }
@@ -284,7 +273,7 @@ export function CareCiteWorkspace() {
     setUser(null);
     setUserCircles([]);
     switchToSandbox();
-    showToast("success", "Signed out. Switched back to Eleanor's Judge Sandbox.");
+    showToast("success", "Signed out. You’re viewing the demo circle.");
   }
 
   async function handleCommitSourceAndFacts(payload: {
@@ -486,7 +475,7 @@ export function CareCiteWorkspace() {
     if (lastChangedLabel) {
       showToast(
         "warn",
-        `Ledger updated (${lastChangedLabel}) — ER Handoff Card flipped STALE automatically!`
+        "Ledger updated. Refresh the handoff card before using it."
       );
     } else if (newGuardrails.length > 0) {
       showToast(
@@ -496,7 +485,7 @@ export function CareCiteWorkspace() {
         } — verified care records remain protected.`
       );
     } else {
-      showToast("success", "Logged source message to immutable timeline.");
+      showToast("success", "Message saved to Sources.");
     }
   }
 
@@ -518,7 +507,7 @@ export function CareCiteWorkspace() {
         if (reloaded.bundle) setBundle(reloaded.bundle);
         showToast(
           "success",
-          `Appended rev ${fact.revision + 1} (${nextStatus}) — Postgres flipped Handoff Card STALE.`
+          `Revision ${fact.revision + 1} saved. Refresh the handoff card before using it.`
         );
         return;
       }
@@ -555,8 +544,10 @@ export function CareCiteWorkspace() {
       setTourDone((t) => ({ ...t, stale_card: true }));
       showToast(
         "success",
-        `Appended rev ${nextFact.revision} (${nextStatus}) — ER Card marked STALE.`
+        `Revision ${fact.revision + 1} saved. Refresh the handoff card before using it.`
       );
+    } catch (err) {
+      showToast("error", err instanceof Error ? err.message : "Could not update the record.");
     } finally {
       setStatusMutating(false);
     }
@@ -628,11 +619,8 @@ export function CareCiteWorkspace() {
         }));
       }
 
-      setTourDone((t) => ({ ...t, refresh: true }));
-      showToast(
-        "success",
-        `Shift Handoff Card rebuilt via Amazon Bedrock (${data.model_id}) — FRESH & CITED!`
-      );
+      if (mode === "sandbox") setTourDone((t) => ({ ...t, refresh: true }));
+      showToast("success", "Handoff card refreshed with Amazon Bedrock.");
     } catch (err) {
       showToast(
         "error",
@@ -657,614 +645,521 @@ export function CareCiteWorkspace() {
       .sort((a, b) => order[a.category] - order[b.category]);
   }, [bundle.facts, categoryFilter]);
 
-  const revisionCounts = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const f of bundle.facts) {
-      map.set(f.fact_key, (map.get(f.fact_key) ?? 0) + 1);
-    }
-    return map;
-  }, [bundle.facts]);
-
-  const verifiedCount = bundle.facts.filter(
-    (f) => f.is_current && f.status === "verified"
-  ).length;
-  const totalCurrentCount = bundle.facts.filter((f) => f.is_current).length;
-
-  function openFactInspector(factKey: string) {
-    setSelectedFactKey(factKey);
-    setTourDone((t) => ({ ...t, inspect: true }));
+  function resetView() {
+    setPanel(null);
+    setSelectedFactKey(null);
+    setCategoryFilter("all");
+    setPage("Overview");
+    setExpanded(false);
   }
 
+  function openFactInspector(factKey: string) {
+    setToast(null);
+    setPanel(null);
+    setSelectedFactKey(factKey);
+    if (mode === "sandbox") setTourDone((t) => ({ ...t, inspect: true }));
+  }
+
+  function addSource(preset?: DemoScenarioPreset) {
+    setScenario(preset);
+    setPanel("composer");
+  }
+
+  function viewHandoff(open: boolean) {
+    setPanel(null);
+    setExpanded(open);
+    window.scrollTo(0, 0);
+  }
+
+  const { circle, sources, facts, guardrails } = bundle;
+  const demo = mode === "sandbox";
+  const physician = circle.primary_physician?.split(" — ")[0];
+  const birth = circle.patient_dob?.replace("(Age ", "(");
+  const sortedSources = [...sources].sort((a, b) => Date.parse(b.observed_at) - Date.parse(a.observed_at));
+  const verifiedCount = facts.filter((f) => f.is_current && f.status === "verified").length;
+  const recordCount = facts.filter((f) => f.is_current).length;
+  const busy = refreshingHandoff || loadingCloud || statusMutating;
+
+  const tour = [
+    {
+      title: "Inspect a quote", done: tourDone.inspect,
+      hint: "Find the original wording behind the Lisinopril record.",
+      action: () => openFactInspector("med:lisinopril"),
+    },
+    {
+      title: "Check a conflicting message", done: tourDone.quote_gate,
+      hint: "Extract a family text to see how the verified lock works, or choose Quote check to simulate a missing quote.",
+      action: () => addSource(DEMO_SCENARIOS[1]),
+    },
+    {
+      title: "Change a dose", done: tourDone.stale_card,
+      hint: "Extract Dr. Patel’s update and save it to see the handoff marked stale.",
+      action: () => addSource(DEMO_SCENARIOS[0]),
+    },
+    {
+      title: "Refresh the handoff", done: tourDone.refresh,
+      hint: "Open the handoff card and select Refresh card to rebuild it with Amazon Bedrock.",
+      action: () => viewHandoff(true),
+    },
+  ];
   return (
-    <div className="min-h-screen bg-[#F6F8F6]">
-      {/* Top Navigation Bar */}
-      <header className="no-print sticky top-0 z-30 border-b border-[#DCE5E2] bg-white/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0F5C5C] text-white shadow-xs">
-              <HeartPulse className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-editorial text-xl font-bold tracking-tight text-[#132624]">
-                  CareCite
-                </span>
-                <span className="rounded-full border border-[#C6DFDA] bg-[#ECF7F4] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#0F5C5C]">
-                  Amplify Gen 3 + Bedrock
-                </span>
-              </div>
-              <p className="text-[11px] text-[#5B726D]">
-                Quote-Backed Family Caregiver Handoff &amp; Safety Ledger
-              </p>
-            </div>
-          </div>
-
-          {/* Mode & Auth Controls */}
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Switch between Public Judge Sandbox and Signed-In Private Postgres Circles */}
-            <div className="flex items-center rounded-xl border border-[#D8E2DF] bg-[#F3F7F6] p-1 text-xs font-semibold">
+    <>
+      <header className="topbar no-print">
+        <div className="shell">
+          <button className="wordmark" onClick={resetView} aria-label="CareCite home">
+            <svg width="38" height="36" viewBox="0 0 40 38" aria-hidden="true">
+              <path fill="currentColor" d="M20 36C15 32 1 23 1 13 1 2 13-2 20 6 27-2 39 2 39 13c0 10-14 19-19 23Z" />
+              <path fill="#fffdf4" d="M11 13a2 2 0 0 1 2-2h5v6c0 4-3 6-7 7v-3q4-1 4-4h-4zm11 0a2 2 0 0 1 2-2h5v6c0 4-3 6-7 7v-3q4-1 4-4h-4z" />
+            </svg>
+            CareCite
+          </button>
+          <nav aria-label="Care circle">
+            {pages.map(({ name, icon: Icon }) => (
               <button
-                type="button"
-                onClick={switchToSandbox}
-                className={`rounded-lg px-2.5 py-1 transition ${
-                  mode === "sandbox"
-                    ? "bg-white text-[#0F5C5C] shadow-xs"
-                    : "text-[#58706B] hover:text-[#172321]"
-                }`}
+                key={name} aria-current={!expanded && page === name ? "page" : undefined}
+                onClick={() => { setPage(name); setExpanded(false); }}
               >
-                Eleanor Sandbox
+                <Icon size={17} />{name}
+                {name === "Safety log" && guardrails.length > 0 && <span className="count">{guardrails.length}</span>}
               </button>
-              {user && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (userCircles.length > 0) {
-                      handleSelectCloudCircle(activeCircleId || userCircles[0].id);
-                    } else {
-                      setNewCircleModalOpen(true);
-                    }
-                  }}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 transition ${
-                    mode === "cloud"
-                      ? "bg-white text-[#0F5C5C] shadow-xs"
-                      : "text-[#58706B] hover:text-[#172321]"
-                  }`}
-                >
-                  <Database className="h-3.5 w-3.5" />
-                  My Postgres ({userCircles.length})
-                </button>
-              )}
-            </div>
-
-            {mode === "sandbox" && (
-              <button
-                type="button"
-                onClick={resetSandbox}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4DFDC] bg-white px-3 py-1.5 text-xs font-semibold text-[#475E5A] transition hover:bg-[#F3F7F6]"
-                title="Reset Eleanor's Judge Sandbox"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                Reset Demo
+            ))}
+          </nav>
+          <div className="account">
+            {demo && (
+              <button className="tour-btn" onClick={() => setPanel("tour")}>
+                <CirclePlay size={18} /> Demo tour
               </button>
             )}
-
             {user ? (
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setNewCircleModalOpen(true)}
-                  className="inline-flex items-center gap-1 rounded-xl bg-[#0F5C5C] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#0B4949]"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  New Circle
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSignOut}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4DFDC] bg-white px-3 py-1.5 text-xs font-semibold text-[#475E5A] hover:bg-[#F3F7F6]"
-                >
-                  <UserCircle2 className="h-3.5 w-3.5 text-[#0F5C5C]" />
-                  <span className="max-w-[110px] truncate">
-                    {user.name || user.email}
-                  </span>
-                  <LogOut className="h-3.5 w-3.5" />
-                </button>
-              </div>
+              <button className="btn" onClick={() => setPanel("circles")} disabled={busy}>
+                <span className="truncate max-w-28">{user.name || user.email || "Account"}</span><ChevronDown size={15} />
+              </button>
             ) : (
-              <button
-                type="button"
-                onClick={() => setAuthModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F5C5C] px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#0B4949]"
-              >
-                <LogIn className="h-3.5 w-3.5" />
-                {authChecked ? "Sign In / Save Private Circle" : "Checking Auth..."}
+              <button className="btn" onClick={() => setAuthModalOpen(true)} disabled={!authChecked || busy}>
+                <LogIn size={16} /> Sign in
               </button>
             )}
           </div>
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="mx-auto max-w-7xl space-y-5 px-4 py-5 sm:px-6">
-        {/* Toast notification */}
-        {toast && (
-          <div
-            className={`no-print flex items-center justify-between rounded-xl border px-4 py-3 text-xs font-semibold shadow-sm ${
-              toast.kind === "success"
-                ? "border-emerald-200 bg-emerald-50 text-emerald-950"
-                : toast.kind === "warn"
-                ? "border-amber-300 bg-amber-50 text-amber-950"
-                : "border-red-300 bg-red-50 text-red-950"
-            }`}
-          >
-            <span>{toast.text}</span>
-            <button
-              type="button"
-              onClick={() => setToast(null)}
-              className="ml-3 text-xs underline opacity-75 hover:opacity-100"
-            >
-              Dismiss
+      <main className="shell">
+        <section className="profile no-print">
+          <Landscape />
+          {demo ? <EleanorPortrait /> : (
+            <div className="portrait">
+              {circle.patient_name.split(/\s+/).slice(0, 2).map((word) => word[0]).join("")}
+            </div>
+          )}
+          <div className="profile-text">
+            <button className="circle-select" onClick={() => setPanel("circles")} disabled={busy}>
+              {loadingCloud ? "Loading circle…" : demo ? "Demo circle" : "Private circle"}
+              <ChevronDown size={14} />
             </button>
+            <h1>{circle.patient_name}</h1>
+            <div className="patient-info">
+              {birth && <span><CalendarDays size={16} /> {birth}</span>}
+              {physician && <span><Stethoscope size={17} /> {physician}</span>}
+              <button onClick={() => setPanel("profile")} className="text-link">
+                View profile <ArrowUpRight size={15} />
+              </button>
+            </div>
           </div>
-        )}
-
-        {/* Private Cloud Circle Selector Bar */}
-        {mode === "cloud" && userCircles.length > 0 && (
-          <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#C6DFDA] bg-[#EDF7F4] px-4 py-2.5 text-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 font-bold text-[#0F5C5C]">
-                <Database className="h-4 w-4" />
-                Private AWS Amplify Gen 3 Postgres (RLS Active):
-              </span>
-              {userCircles.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => handleSelectCloudCircle(c.id)}
-                  className={`rounded-lg px-2.5 py-1 font-semibold transition ${
-                    activeCircleId === c.id
-                      ? "bg-[#0F5C5C] text-white"
-                      : "bg-white text-[#2F4E49] hover:bg-[#E1F1ED]"
-                  }`}
-                >
-                  {c.patient_name}
+        </section>
+        <div className={expanded ? "full-view" : "columns"}>
+          {!expanded && (
+            <section className="panel ledger no-print">
+              <div className="panel-heading">
+                <h2>
+                  {page === "Overview" ? "Care ledger" : page}
+                  <span className="count">{page === "Overview" ? recordCount : page === "Sources" ? sources.length : guardrails.length}</span>
+                </h2>
+                <button className="btn primary" disabled={busy} onClick={() => addSource()}>
+                  <Plus size={18} /> Add source
                 </button>
-              ))}
-            </div>
-            {loadingCloud && (
-              <span className="font-mono text-[11px] text-[#0F5C5C]">
-                Syncing Postgres...
-              </span>
-            )}
-          </div>
-        )}
-
-        {/* Guided 4-Step Interactive Judge Tour */}
-        {mode === "sandbox" && (
-          <div className="no-print rounded-2xl border border-[#CFE0DC] bg-gradient-to-r from-[#EEF7F5] via-white to-[#FBF8F1] p-4 shadow-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="rounded-md bg-[#0F5C5C] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
-                    Interactive Judge Sandbox
-                  </span>
-                  <h1 className="font-editorial text-lg font-semibold text-[#132624]">
-                    Why 2:00 AM caregiver handoffs need quote-backed AI memory
-                  </h1>
-                </div>
-                <p className="mt-0.5 text-xs text-[#4D6561]">
-                  Every medication, allergy, and doctor order below requires an{" "}
-                  <strong>exact verbatim source quote</strong>. Try the 4 steps below
-                  — no login needed (or sign in to persist your own RLS-isolated Postgres circle).
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-              {[
-                {
-                  done: tourDone.inspect,
-                  step: "1. Inspect a Quote",
-                  hint: "Click Lisinopril or Penicillin below to highlight its exact source quote.",
-                },
-                {
-                  done: tourDone.quote_gate,
-                  step: "2. Test Safety Gates",
-                  hint: "Try Scenario 2 (Verified Lock) or Scenario 3 (Hallucination Quote Gate).",
-                },
-                {
-                  done: tourDone.stale_card,
-                  step: "3. Flip ER Card STALE",
-                  hint: "Run Scenario 1 (Dr. Patel lowers Lisinopril 10mg → 5mg) & commit.",
-                },
-                {
-                  done: tourDone.refresh,
-                  step: "4. Refresh via Bedrock",
-                  hint: "Click Refresh Card via Bedrock to rebuild a fresh cited ER brief.",
-                },
-              ].map((item) => (
-                <div
-                  key={item.step}
-                  className={`rounded-xl border px-3 py-2 text-xs transition ${
-                    item.done
-                      ? "border-emerald-300 bg-emerald-50/70"
-                      : "border-[#DCE6E3] bg-white/85"
-                  }`}
-                >
-                  <div className="flex items-center gap-1.5 font-bold text-[#132624]">
-                    <CheckCircle2
-                      className={`h-4 w-4 shrink-0 ${
-                        item.done ? "text-emerald-600" : "text-[#B5C6C2]"
-                      }`}
-                    />
-                    {item.step}
-                  </div>
-                  <p className="mt-0.5 text-[11px] leading-snug text-[#58706B]">
-                    {item.hint}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Two-Column Main Workspace */}
-        <div className="grid items-start gap-6 lg:grid-cols-12">
-          {/* Left 7 cols: Handoff Card + Quote-Backed Care Ledger */}
-          <div className="space-y-6 lg:col-span-7">
-            <HandoffCardPanel
-              circle={bundle.circle}
-              handoff={bundle.handoff}
-              facts={bundle.facts}
-              refreshing={refreshingHandoff}
-              onRefresh={handleRefreshHandoff}
-              onSelectFactKey={openFactInspector}
-            />
-
-            {/* Quote-Backed Care Ledger */}
-            <section className="no-print rounded-2xl border border-[#D6E1DE] bg-white p-5 shadow-xs">
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h2 className="font-editorial text-xl font-semibold text-[#132624]">
-                      Quote-Backed Care Ledger
-                    </h2>
-                    <span className="rounded-full bg-[#E6F4F1] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#0F5C5C]">
-                      {verifiedCount}/{totalCurrentCount} Verified
-                    </span>
-                  </div>
-                  <p className="text-xs text-[#5A726D]">
-                    Click any card to view its highlighted source quote, character
-                    offset, and append-only revision history.
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap gap-1.5 text-xs">
-                  {(
-                    [
-                      { key: "all", label: "All" },
-                      { key: "medication", label: "Medications" },
-                      { key: "allergy", label: "Allergies" },
-                      { key: "doctor_order", label: "Orders" },
-                      { key: "symptom", label: "Watch" },
-                      { key: "routine", label: "Routine" },
-                    ] as const
-                  ).map((tab) => (
-                    <button
-                      key={tab.key}
-                      type="button"
-                      onClick={() => setCategoryFilter(tab.key)}
-                      className={`rounded-lg px-2.5 py-1 font-semibold transition ${
-                        categoryFilter === tab.key
-                          ? "bg-[#0F5C5C] text-white"
-                          : "bg-[#F2F6F5] text-[#4E6662] hover:bg-[#E4EEEC]"
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
               </div>
 
-              {currentFacts.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-[#CBD8D4] bg-[#F8FBFA] p-8 text-center">
-                  <p className="text-sm font-medium text-[#475F5B]">
-                    No care records in this category yet.
-                  </p>
-                  <p className="mt-1 text-xs text-[#6B817D]">
-                    Log a doctor note, pharmacy label, or family text on the right to
-                    extract verified quote-backed facts.
-                  </p>
-                </div>
-              ) : (
-                <div className="grid gap-3 sm:grid-cols-2">
+              {page === "Overview" && (
+                <>
+                  <div className="filters" role="group" aria-label="Filter care records">
+                    <button className="filter" aria-pressed={categoryFilter === "all"} onClick={() => setCategoryFilter("all")}>All</button>
+                    {(Object.keys(categories) as FactCategory[]).map((key) => (
+                      <button key={key} className="filter" aria-pressed={categoryFilter === key} onClick={() => setCategoryFilter(key)}>
+                        {categories[key].label}
+                      </button>
+                    ))}
+                  </div>
                   {currentFacts.map((fact) => {
-                    const meta = CATEGORY_META[fact.category];
-                    const Icon = meta.icon;
-                    const revCount = revisionCounts.get(fact.fact_key) ?? 1;
-
+                    const { icon: Icon } = categories[fact.category];
+                    const source = sources.find((s) => s.id === fact.source_id);
                     return (
-                      <button
-                        key={fact.id}
-                        type="button"
-                        onClick={() => openFactInspector(fact.fact_key)}
-                        className={`group flex flex-col justify-between rounded-2xl border p-4 text-left transition hover:-translate-y-0.5 hover:shadow-md ${
-                          fact.category === "allergy"
-                            ? "border-red-200 bg-red-50/35 hover:border-red-300"
-                            : fact.status === "tentative"
-                            ? "border-amber-200 bg-amber-50/35 hover:border-amber-300"
-                            : "border-[#DCE6E3] bg-[#FCFDFC] hover:border-[#0F5C5C]/50"
-                        }`}
-                      >
-                        <div>
-                          <div className="mb-2 flex items-center justify-between gap-2">
-                            <span
-                              className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-bold ${meta.accent}`}
-                            >
-                              <Icon className="h-3.5 w-3.5" />
-                              {meta.label}
-                            </span>
-
-                            <div className="flex items-center gap-1">
-                              {fact.status === "verified" ? (
-                                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-900">
-                                  <Lock className="h-2.5 w-2.5" />
-                                  Verified
-                                </span>
-                              ) : fact.status === "tentative" ? (
-                                <span className="rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-950">
-                                  Tentative
-                                </span>
-                              ) : fact.status === "refuted" ? (
-                                <span className="rounded-full border border-gray-300 bg-gray-100 px-2 py-0.5 text-[10px] font-bold text-gray-700 line-through">
-                                  Stopped
-                                </span>
-                              ) : (
-                                <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-900">
-                                  Active
-                                </span>
-                              )}
-                            </div>
-                          </div>
-
-                          <h3 className="text-sm font-bold text-[#132624] group-hover:text-[#0F5C5C]">
-                            {fact.title}
-                          </h3>
-                          <p className="mt-1 text-xs leading-relaxed text-[#2F4743]">
-                            {fact.value_text}
-                          </p>
-                        </div>
-
-                        <div className="mt-3 space-y-2">
-                          <div className="rounded-xl border border-amber-200/70 bg-amber-50/60 px-2.5 py-2">
-                            <p className="line-clamp-2 font-editorial text-[11px] italic leading-snug text-[#463618]">
-                              <Quote className="mr-1 inline h-3 w-3 text-amber-700" />
-                              &ldquo;{fact.evidence_quote}&rdquo;
-                            </p>
-                          </div>
-
-                          <div className="flex items-center justify-between font-mono text-[10px] text-[#667B77]">
-                            <span>{fact.fact_key}</span>
-                            <span
-                              className={
-                                revCount > 1
-                                  ? "rounded bg-[#E6F4F1] px-1.5 py-0.5 font-bold text-[#0F5C5C]"
-                                  : ""
-                              }
-                            >
-                              rev {fact.revision}
-                              {revCount > 1 ? ` (${revCount} in trail)` : ""}
-                            </span>
-                          </div>
-                        </div>
+                      <button key={fact.id} className="record" onClick={() => openFactInspector(fact.fact_key)}>
+                        <span className={`round-icon ${fact.category}`}><Icon size={22} /></span>
+                        <span className="record-copy">
+                          <span className="record-title">{fact.title}</span>
+                          <span className="description">{fact.value_text}</span>
+                          <span className="byline">
+                            <Quote size={14} fill="currentColor" />
+                            <span>{source?.author_name || "Source quote"}</span>
+                            {source && <span className="source-date">· &nbsp;{shortDate(source.observed_at)}</span>}
+                            {fact.revision > 1 && <span>· &nbsp;Rev {fact.revision}</span>}
+                          </span>
+                        </span>
+                        <FactBadge status={fact.status} />
+                        <ChevronRight className="go" size={18} />
                       </button>
                     );
                   })}
-                </div>
-              )}
-            </section>
-          </div>
-
-          {/* Right 5 cols: AI Composer + Guardrail Audit Log + Source Timeline */}
-          <div className="no-print space-y-6 lg:col-span-5">
-            <SourceComposer
-              existingFacts={bundle.facts}
-              onCommitSourceAndFacts={handleCommitSourceAndFacts}
-              onRecordTourStep={(step) =>
-                setTourDone((prev) => ({ ...prev, [step]: true }))
-              }
-            />
-
-            {/* CiteMem Guardrail Safety Log */}
-            <section className="rounded-2xl border border-[#D6E1DE] bg-white p-5 shadow-xs">
-              <div className="mb-3 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <ShieldCheck className="h-4 w-4 text-[#0F5C5C]" />
-                  <h2 className="text-sm font-bold text-[#132624]">
-                    CiteMem Safety &amp; Guardrail Audit Log
-                  </h2>
-                </div>
-                <span className="rounded-full bg-[#F1F5F4] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#556B67]">
-                  {bundle.guardrails.length} events
-                </span>
-              </div>
-
-              {bundle.guardrails.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-[#D6E1DE] bg-[#F9FBFA] p-3.5 text-xs leading-relaxed text-[#5C726E]">
-                  No blocked hallucinations or verified-lock conflicts yet. Try{" "}
-                  <strong>Scenario 2</strong> or <strong>Scenario 3</strong> above to
-                  watch CareCite intercept unsafe writes in real time.
-                </p>
-              ) : (
-                <div className="space-y-2.5">
-                  {bundle.guardrails.slice(0, 6).map((ev) => (
-                    <div
-                      key={ev.id}
-                      className={`rounded-xl border p-3 text-xs ${
-                        ev.event_type === "quote_gate_blocked"
-                          ? "border-red-200 bg-red-50/80 text-red-950"
-                          : ev.event_type === "verified_lock_blocked"
-                          ? "border-amber-200 bg-amber-50/80 text-amber-950"
-                          : "border-teal-200 bg-teal-50/70 text-teal-950"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1 font-mono text-[10px] font-bold uppercase">
-                          {ev.event_type === "quote_gate_blocked" ? (
-                            <>
-                              <AlertOctagon className="h-3.5 w-3.5 text-red-600" />
-                              QUOTE_GATE_BLOCKED
-                            </>
-                          ) : ev.event_type === "verified_lock_blocked" ? (
-                            <>
-                              <Lock className="h-3.5 w-3.5 text-amber-700" />
-                              VERIFIED_LOCK_BLOCKED
-                            </>
-                          ) : (
-                            <>
-                              <Sparkles className="h-3.5 w-3.5 text-teal-700" />
-                              SELF_REPAIRED
-                            </>
-                          )}
-                        </span>
-                        <span className="font-mono text-[10px] opacity-75">
-                          {ev.proposed_fact_key}
-                        </span>
-                      </div>
-                      <p className="mt-1 font-semibold">{ev.proposed_claim}</p>
-                      <p className="mt-0.5 text-[11px] opacity-90">{ev.reason}</p>
+                  {!currentFacts.length && (
+                    <div className="empty">
+                      <BookOpenCheck size={28} />
+                      <h3>No records here yet</h3>
+                      <p>Add a note, message or label to capture care updates.</p>
                     </div>
+                  )}
+                  <p className="ledger-foot"><BadgeCheck size={16} /> {verifiedCount} of {recordCount} records verified</p>
+                </>
+              )}
+              {page === "Sources" && (
+                <>
+                  <p className="page-intro">Original messages and notes, with links to the records they support.</p>
+                  {!sources.length && <p className="empty">Add your first source to start a timeline.</p>}
+                  {sortedSources.map((source) => (
+                    <article key={source.id} className="entry">
+                      <p className="caption">{sourceLabels[source.origin]} · {shortDate(source.observed_at)} · {source.author_name}</p>
+                      <h3>{source.title || sourceLabels[source.origin]}</h3>
+                      <p className="source-body">{source.body}</p>
+                      <div className="flex gap-2 flex-wrap">
+                        {facts.filter((fact) => fact.source_id === source.id).map((fact) => (
+                          <button className="citation" key={fact.id} onClick={() => openFactInspector(fact.fact_key)}>
+                            {fact.title} · Rev {fact.revision}
+                          </button>
+                        ))}
+                      </div>
+                    </article>
                   ))}
-                </div>
+                </>
+              )}
+              {page === "Safety log" && (
+                <>
+                  <p className="page-intro">Updates blocked or corrected by CiteMem during source review.</p>
+                  {!guardrails.length && (
+                    <div className="empty">
+                      <ShieldCheck size={30} />
+                      <h3>No safety events yet</h3>
+                      {demo && <button className="text-link" onClick={() => addSource(DEMO_SCENARIOS[1])}>Try a conflicting message <ArrowRight size={16} /></button>}
+                    </div>
+                  )}
+                  {guardrails.map((event) => (
+                    <article className="entry" key={event.id}>
+                      <p className="caption">{shortDate(event.created_at)} · {event.proposed_fact_key}</p>
+                      <h3>{{
+                        quote_gate_blocked: "Blocked · Unmatched quote",
+                        verified_lock_blocked: "Blocked · Verified lock",
+                        self_repaired: "Corrected · Source quote matched",
+                      }[event.event_type]}</h3>
+                      <p><strong>Proposed change</strong> · {event.proposed_claim}</p>
+                      <p>{event.reason}</p>
+                    </article>
+                  ))}
+                </>
               )}
             </section>
+          )}
 
-            {/* Immutable Logged Source Timeline */}
-            <section className="rounded-2xl border border-[#D6E1DE] bg-white p-5 shadow-xs">
-              <div className="mb-3 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <FileText className="h-4 w-4 text-[#0F5C5C]" />
-                  <h2 className="text-sm font-bold text-[#132624]">
-                    Immutable Source Log
-                  </h2>
+          <div className="side">
+            <HandoffCardPanel
+              circle={circle}
+              handoff={bundle.handoff}
+              facts={facts}
+              refreshing={refreshingHandoff}
+              expanded={expanded}
+              onExpand={viewHandoff}
+              onRefresh={handleRefreshHandoff}
+              onSelectFactKey={openFactInspector}
+            />
+            {!expanded && page !== "Sources" && sources.length > 0 && (
+              <section className="panel recent no-print">
+                <div className="panel-heading">
+                  <h2>Recent sources</h2>
+                  <button className="text-link" onClick={() => { setPage("Sources"); window.scrollTo(0, 0); }}>
+                    View all <ArrowRight size={15} />
+                  </button>
                 </div>
-                <span className="rounded-full bg-[#F1F5F4] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#556B67]">
-                  {bundle.sources.length} sources
-                </span>
-              </div>
-
-              <div className="space-y-3">
-                {bundle.sources.map((src) => {
-                  const citedCount = bundle.facts.filter(
-                    (f) => f.source_id === src.id
-                  ).length;
-                  return (
-                    <article
-                      key={src.id}
-                      className="rounded-xl border border-[#E2EAE8] bg-[#FAFDFC] p-3.5"
-                    >
-                      <div className="mb-1 flex flex-wrap items-center justify-between gap-1.5">
-                        <span className="text-xs font-bold text-[#15302D]">
-                          {src.author_name}
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          <span className="rounded bg-[#E8F2F0] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#0F5C5C]">
-                            {src.origin}
-                          </span>
-                          <span className="font-mono text-[10px] text-[#667B77]">
-                            {citedCount} citation{citedCount === 1 ? "" : "s"}
-                          </span>
-                        </div>
-                      </div>
-                      {src.title && (
-                        <div className="mb-1 text-[11px] font-semibold text-[#4B6460]">
-                          {src.title}
-                        </div>
-                      )}
-                      <p className="text-xs leading-relaxed text-[#384E4A]">
-                        {src.body}
-                      </p>
-                    </article>
-                  );
-                })}
-              </div>
-            </section>
+                {sortedSources.slice(0, 3).map((source) => (
+                  <details key={source.id}>
+                    <summary>
+                      <FileText size={18} />
+                      <span>
+                        <strong>{source.author_name || sourceLabels[source.origin]}</strong>
+                        <span className="caption">{sourceLabels[source.origin]} · {shortDate(source.observed_at)}</span>
+                      </span>
+                      <ChevronDown size={15} />
+                    </summary>
+                    <p className="source-body">{source.body}</p>
+                  </details>
+                ))}
+              </section>
+            )}
           </div>
         </div>
-
-        {/* Footer Disclaimer & Stack Credits */}
-        <footer className="no-print border-t border-[#DCE5E2] pt-5 pb-8 text-center text-xs text-[#647A75]">
-          <p className="font-medium text-[#3E5551]">
-            CareCite — Quote-Backed Family Caregiver Handoff &amp; Safety Ledger
-          </p>
-          <p className="mt-1 text-[11px]">
-            Built with <strong>AWS Amplify Gen 3</strong> (Managed Postgres + Row-Level
-            Security + Built-in Auth), <strong>Amazon Bedrock</strong> (passwordless
-            IAM integration), and{" "}
-            <strong>CiteMem</strong> provenance invariants. CareCite is a caregiver
-            coordination tool and does not provide medical advice; always confirm
-            treatment changes with a licensed clinician.
-          </p>
+        <footer className="no-print">
+          <p>CareCite helps families coordinate care. Always confirm treatment changes with a licensed clinician.</p>
+          <p>AWS Amplify Gen 3 · Amazon Bedrock · CiteMem</p>
         </footer>
       </main>
 
-      {/* Modals & Drawers */}
+      {toast && !selectedFactKey && (
+        <div className={`toast notice no-print ${toast.kind}`} role="status">
+          {toast.text}
+          <button aria-label="Dismiss" onClick={() => setToast(null)}><X size={18} /></button>
+        </div>
+      )}
+
+      {panel === "profile" && (
+        <Modal title={circle.patient_name} onClose={() => setPanel(null)} className="wide">
+          <p className="intro">{circle.care_summary}</p>
+          <dl className="details">
+            <dt>Birth date or age</dt><dd>{circle.patient_dob || "Not listed"}</dd>
+            <dt>Primary physician</dt><dd>{circle.primary_physician || "Not listed"}</dd>
+            <dt>Emergency contact</dt><dd>{circle.emergency_contact || "Not listed"}</dd>
+            <dt>Pharmacy</dt><dd>{circle.pharmacy_info || "Not listed"}</dd>
+          </dl>
+        </Modal>
+      )}
+
+      {panel === "circles" && (
+        <Modal title="Care circles" onClose={() => setPanel(null)} busy={busy}>
+          <p className="intro">{user ? user.email : "Sign in to create and switch between private care circles."}</p>
+          {toast?.kind === "error" && <p className="notice error" role="alert">{toast.text}</p>}
+          <button className="option" disabled={busy} onClick={switchToSandbox}>
+            <CirclePlay size={18} /> Eleanor Vance · Demo {demo && <Check size={17} />}
+          </button>
+          {userCircles.map((c) => (
+            <button className="option" key={c.id} disabled={busy} onClick={() => handleSelectCloudCircle(c.id)}>
+              <Lock size={17} /> {c.patient_name} {activeCircleId === c.id && <Check size={17} />}
+            </button>
+          ))}
+          <div className="button-row">
+            {user ? (
+              <>
+                <button className="btn primary" disabled={busy} onClick={() => { setPanel(null); setNewCircleModalOpen(true); }}>
+                  <Plus size={17} /> New circle
+                </button>
+                <button className="btn" disabled={busy} onClick={handleSignOut}><LogOut size={16} /> Sign out</button>
+              </>
+            ) : (
+              <button className="btn primary" onClick={() => { setPanel(null); setAuthModalOpen(true); }}>
+                Sign in or create account
+              </button>
+            )}
+          </div>
+        </Modal>
+      )}
+
+      {panel === "tour" && (
+        <Modal title="Demo tour" onClose={() => setPanel(null)} className="wide">
+          <p className="intro">Follow an update from its original message to the next caregiver’s handoff. Return here after each step.</p>
+          {tour.map((step, i) => (
+            <button className="option" key={step.title} onClick={step.action} disabled={busy}>
+              <span className="step">{step.done ? <Check aria-label="Complete" size={18} /> : i + 1}</span>
+              <span>{step.title}<span className="caption">{step.hint}</span></span>
+              <ChevronRight size={18} />
+            </button>
+          ))}
+          <div className="button-row">
+            <button className="btn" disabled={busy} onClick={resetSandbox}><RotateCcw size={15} /> Reset demo</button>
+            <span className="caption">{tour.filter((step) => step.done).length} of 4 complete</span>
+          </div>
+        </Modal>
+      )}
+
+      {panel === "composer" && (
+        <SourceComposer
+          demo={demo}
+          initialScenario={scenario}
+          existingFacts={facts}
+          onClose={() => setPanel(null)}
+          onCommitSourceAndFacts={async (payload) => {
+            await handleCommitSourceAndFacts(payload);
+            setCategoryFilter("all");
+            if (payload.accepted.length) setPage("Overview");
+            else if (payload.blocked.length) setPage("Safety log");
+            else setPage("Sources");
+          }}
+          onRecordTourStep={demo ? (step) => setTourDone((prev) => ({ ...prev, [step]: true })) : undefined}
+        />
+      )}
+
       <EvidenceDrawer
         factKey={selectedFactKey}
-        facts={bundle.facts}
-        sources={bundle.sources}
+        facts={facts}
+        sources={sources}
         onClose={() => setSelectedFactKey(null)}
         onChangeStatus={handleChangeFactStatus}
-        busy={statusMutating}
+        notice={toast}
+        busy={busy}
       />
 
-      <AuthModal
-        open={authModalOpen}
-        onClose={() => setAuthModalOpen(false)}
-        onAuthenticated={async (authedUser) => {
-          setUser(authedUser);
-          showToast(
-            "success",
-            `Welcome, ${authedUser.name || authedUser.email}! Loading your RLS-protected Postgres care circles.`
-          );
-          const { circles } = await listUserCircles();
-          setUserCircles(circles);
-          if (circles.length > 0) {
-            await handleSelectCloudCircle(circles[0].id);
-          } else {
-            setNewCircleModalOpen(true);
-          }
-        }}
-      />
+      {authModalOpen && (
+        <AuthModal
+          open
+          onClose={() => setAuthModalOpen(false)}
+          onAuthenticated={async (authedUser) => {
+            setUser(authedUser);
+            const { circles } = await listUserCircles();
+            setUserCircles(circles);
+            if (circles.length) await handleSelectCloudCircle(circles[0].id);
+            else setNewCircleModalOpen(true);
+          }}
+        />
+      )}
 
-      <NewCircleModal
-        open={newCircleModalOpen}
-        onClose={() => setNewCircleModalOpen(false)}
-        onCreate={async (input) => {
-          const { circle, error } = await createPrivateCircle(input);
-          if (error || !circle) {
-            showToast("error", error || "Could not create care circle.");
-            return;
-          }
-          await refreshUserCircles(circle.id);
-          showToast(
-            "success",
-            `Created private RLS-protected care circle for ${circle.patient_name}.`
-          );
-        }}
-        onSeedSample={async () => {
-          const { circle, error } = await seedSampleCircleForUser();
-          if (error || !circle) {
-            showToast("error", error || "Could not import Eleanor's sample circle.");
-            return;
-          }
-          await refreshUserCircles(circle.id);
-          showToast(
-            "success",
-            "Imported Eleanor Vance's care circle into your private AWS Amplify Postgres database!"
-          );
-        }}
-      />
-    </div>
+      {newCircleModalOpen && (
+        <NewCircleModal
+          open
+          onClose={() => setNewCircleModalOpen(false)}
+          onCreate={async (input) => {
+            const { circle: created, error } = await createPrivateCircle(input);
+            if (error || !created) throw new Error(error || "Could not create care circle.");
+            await refreshUserCircles(created.id);
+            showToast("success", `Created a private care circle for ${created.patient_name}.`);
+          }}
+          onSeedSample={async () => {
+            const { circle: sample, error } = await seedSampleCircleForUser();
+            if (error || !sample) throw new Error(error || "Could not import Eleanor’s sample circle.");
+            await refreshUserCircles(sample.id);
+            showToast("success", "Imported Eleanor’s sample circle into your account.");
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function EleanorPortrait() {
+  return (
+    <svg className="portrait" viewBox="0 0 110 110" aria-hidden="true">
+      <rect width="110" height="110" fill="#f5dcb4" />
+      <circle cx="31" cy="27" r="17" fill="#898886" />
+      <circle cx="31" cy="24" r="15" fill="#dad7ca" />
+      <path fill="#787976" d="M29 74C11 51 20 24 46 18c25-6 45 5 46 27q0 18-12 29z" />
+      <path fill="#245952" d="M9 112q6-25 34-29h27q25 4 32 29" />
+      <path fill="#e7a379" d="M43 64h26l-1 22q-7 17-23 1z" />
+      <path fill="#b66e52" d="M43 64h26v19q-15 3-26-15z" />
+      <path fill="#fff8e8" d="m43 81 14 12 12-12 6 6-10 14-8-8-9 9-12-14z" />
+      <path fill="#3a796c" d="m42 81 13 31H44l-9-12 3-5-6-5zm28 0-10 31h11l8-13-4-4 5-5z" />
+      <path fill="#f2bb92" d="M32 47q4-23 31-23t23 33c-1 16-12 25-24 25q-20-1-26-20c-11 0-12-19-4-15" />
+      <path fill="#d88b69" d="M36 56q-5-11-7-4 5 0 5 6m31-10 4 12-7 1 4-2" />
+      <circle cx="35" cy="63" r="3" fill="#ffedbd" />
+      <path fill="#dfdcd1" d="M22 49Q9 22 42 13q23-6 36 6 18 5 14 30-8-13-19-21-12 10-35 12v15h-3q-4-11-13-6" />
+      <path fill="#faf8ed" d="M21 36q8-27 46-21-28 0-46 21m6 0q31-19 41-15-13 1-41 15m49-14q11 6 14 19-6-13-14-19" />
+      <path fill="#aaa9a1" d="M27 46q-1-6 1-9l7-2q22 0 37-10-6 9-33 15l-1 11-4-8z" />
+      <g fill="#e08974" opacity=".55">
+        <ellipse cx="46" cy="60" rx="7" ry="4" />
+        <ellipse cx="80" cy="59" rx="5" ry="3" />
+      </g>
+      <g strokeLinecap="round" fill="none">
+        <path stroke="#75615a" strokeWidth="2" d="M45 45q5-4 11-1m15-1q5-3 10 0" />
+        <path stroke="#714734" strokeWidth="2.2" d="M53 51v2m22-2v2" />
+        <path stroke="#9e5648" strokeWidth="1.8" d="M56 67q7 6 15-2" />
+        <path stroke="#ca8565" d="M52 62q-3 1-3 4m26-4 2 2M56 73l4 1" />
+        <g stroke="#2c4240" strokeWidth="2.2">
+          <path d="M39 49q9-3 21-1l1 4c-1 12-19 13-21 1zm29-1q9-3 18-1v4c0 11-15 13-18 2zm-7 3q3-2 7-1m-29 0-7-3" />
+        </g>
+      </g>
+    </svg>
+  );
+}
+
+function Landscape() {
+  return (
+    <svg className="landscape" viewBox="0 0 840 200" aria-hidden="true" preserveAspectRatio="xMaxYMid slice">
+      <defs>
+        <linearGradient id="sky" x2="0" y2="1">
+          <stop stopColor="#d4e4de" />
+          <stop offset=".58" stopColor="#fff0cc" />
+        </linearGradient>
+        <linearGradient id="lake" x2=".45" y2="1">
+          <stop stopColor="#fff1c8" />
+          <stop offset="1" stopColor="#8ebeb0" />
+        </linearGradient>
+        <linearGradient id="mist">
+          <stop stopColor="#f4f4e8" />
+          <stop offset=".4" stopColor="#f4f4e8" stopOpacity="0" />
+        </linearGradient>
+        <filter id="paper" x="0" y="0" width="100%" height="100%">
+          <feTurbulence baseFrequency=".71" numOctaves="3" stitchTiles="stitch" />
+        </filter>
+        <path id="fir" d="M0 0l-3 12 2-1-6 10 3-1-5 8 4-1-6 8 4-1-6 8 5-1-7 9 6-2-8 11 6-2-5 6 14-3v10h4V60l15 3-6-7 5 2-8-10 6 2-6-9 5 1-8-10 5 2-6-9 4 2-5-8 3 1-5-10 2 2z" />
+        <g id="grove">
+          <use href="#fir" transform="translate(0 21) scale(.7)" />
+          <use href="#fir" x="13" />
+          <use href="#fir" transform="translate(28 12) scale(.83)" />
+          <use href="#fir" transform="translate(40 33) scale(.53)" />
+          <use href="#fir" transform="translate(48 26) scale(.63)" />
+        </g>
+        <path id="reed" d="M0 0q-4-16-20-22Q-5-21 0 0q-1-21-10-42Q0-33 2-5q2-26 11-30Q6-21 4-5q9-17 19-16Q10-13 6 0" />
+      </defs>
+      <rect width="840" height="200" fill="url(#sky)" />
+      <circle cx="429" cy="74" r="44" fill="#ffdb95" opacity=".46" />
+      <circle cx="429" cy="74" r="36" fill="#ffda86" />
+      <path fill="#fff9e9" opacity=".8" d="M189 51h158q-7-6-32-5-21-15-38-6-30-14-39 2-25-7-49 9m271 3h185q-22-9-40-7-14-19-39-9-16-4-30 6-36 0-76 10m-114 9h73q-25-3-38-6-19-1-35 6" />
+      <path fill="#c1d6c7" d="M90 114 247 60l28 3 53-19 58 29 30 5 20 11 42-15 46-3 82-38 52 13 77-40 119 25v138H90" />
+      <path fill="#a1c1b0" d="m105 93 75-38 51 10 43 2 65 25 45-5 69 17 72-29 24 2 46-15 43 9 78-24 42 8 86-25v135H96" />
+      <path fill="#79a99a" d="M105 83q67-3 126 8l47-12 108 28 48 5 55 20H96m358-18 85-23 24 2 62-10 48-27 54-5 113-27v123H398" />
+      <path fill="#508d81" d="M112 95q84-27 168 2l75 8 77 25H112m359-3 76-24 33 1 92-28 86 13 101-51v107H460" />
+      <g fill="#508d81">
+        {[192, 216, 248, 264, 286, 300, 318, 332, 350, 363, 378].map((x, i) =>
+          <use key={x} href="#grove" transform={`translate(${x} ${59+i*5}) scale(${.65-i*.043})`} />
+        )}
+      </g>
+      <path fill="#346f66" d="M180 112q105-33 236 29H170m251-5 99-22 115-9 205-59v94H421" />
+      <rect y="128" width="840" height="72" fill="url(#lake)" />
+      <path fill="#669888" d="m162 128 246 1-19 3-49 1 32 5-102 3zm337 2 246 13-67 20-157-8-50-8 87-4-125-7" opacity=".65" />
+      <path stroke="#ffedc1" strokeWidth="2" strokeLinecap="round" d="M411 132h43m-56 4h43m-24 4h44m-60 5h30m-58 6h43m23-2h14m-43 6h46m-70 6h45m-12 5h48m-89 8h30m-85-31h26m125 11h38m-16 7h34m-267-26h40" />
+      <path fill="#2f6759" d="m461 133 92-16 100-9 40-22 148-35v100l-75 7-64-10-88 2-76-12z" />
+      <g fill="#306958">
+        <use href="#grove" transform="translate(508 107) scale(.36)" />
+        <use href="#grove" transform="translate(542 87) scale(.63)" />
+        <use href="#grove" transform="translate(610 69) scale(.88)" />
+        <use href="#grove" transform="translate(667 51) scale(1.1)" />
+        <use href="#grove" transform="translate(727 28) scale(1.42)" />
+      </g>
+      <path fill="#aabb7f" d="M510 135q55-23 114-10t216-11v35l-91 6-110-13z" />
+      <g transform="translate(566 92)">
+        <path fill="#fef0c7" d="M0 40V17L17 1l17 18v21z" />
+        <path fill="#dca668" d="M33 18h40v22H33z" />
+        <path fill="#b36239" d="M16 0h42l20 20H33z" />
+        <path fill="#704a33" d="M-6 20 16-2l21 21-4 3L16 4 0 20zm40 0h44v3H34M44-5h7V8h-7z" />
+        <path fill="#3e5646" d="M6 40V25h9v15m5-14h7v8h-7zm-7-13h6v6h-6zm27 14h8v8h-8zm15 0h9v8h-9z" />
+        <path stroke="#facb7b" d="M23 26v8m21-7v8m15-8v8" />
+      </g>
+      <path fill="#65885b" d="M530 138q102-13 143 2 67-11 167-37v97H538l85-28 54-16-51-11z" />
+      <path fill="#395f42" d="M627 200q47-62 158-65l55-18v83" />
+      <path fill="#f1cc87" d="M658 200q127-38 13-56l-68-12q89 9 127 22t-9 46" />
+      <g fill="#204f43">
+        <use href="#fir" transform="translate(671 63) scale(1.26)" />
+        <use href="#fir" transform="translate(712 44) scale(1.67)" />
+        <use href="#fir" transform="translate(794 -13) scale(2.8)" />
+        <use href="#fir" transform="translate(835 30) scale(2)" />
+      </g>
+      <path fill="#759875" d="M0 200v-62l165-12q107 18 154 42l78 16 59 16z" />
+      <path fill="#b8bb6a" d="M134 200v-56l85 5q83 33 145 31l117 20z" />
+      <path fill="#39694e" d="M0 200v-44q165-54 315 44zm472 0q74-27 141-21l55 21z" />
+      <g fill="#1f5344">
+        <use href="#grove" transform="translate(195 68) scale(1.6)" />
+        <use href="#grove" transform="translate(262 121) scale(.8)" />
+        <use href="#reed" x="332" y="205" /><use href="#reed" x="569" y="208" />
+        <use href="#reed" x="598" y="204" /><use href="#reed" x="749" y="204" />
+        <use href="#reed" transform="translate(785 205) scale(1.6)" />
+        <use href="#reed" transform="translate(823 210) scale(2.3)" />
+      </g>
+      <g stroke="#355c4d" strokeWidth="1.8" fill="none" strokeLinecap="round">
+        <path d="M474 30q8 1 10 6 2-6 10-8m9-9q5 0 8 4 1-4 7-6m-3 18q6 0 8 4 2-4 7-5" />
+      </g>
+      <rect width="100%" height="100%" filter="url(#paper)" opacity=".14" style={{ mixBlendMode: "multiply" }} />
+      <rect width="100%" height="100%" fill="url(#mist)" />
+    </svg>
   );
 }
