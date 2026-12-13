@@ -17,7 +17,7 @@ Anyone visiting CareCite can immediately test **Eleanor's Care Circle** in an in
 
 ## Why It Matters & The Problem It Solves
 
-Over 53 million Americans act as unpaid family caregivers, often coordinating care for an aging parent across siblings via chaotic 400-message family text threads, patient portal printouts, and pharmacy bottles.
+According to the [AARP and National Alliance for Caregiving *Caregiving in the US 2025* report](https://www.aarp.org/pri/topics/ltss/family-caregiving/caregiving-in-the-us-2025/), **63 million American adults** (nearly 1 in 4 U.S. adults — including 59 million caring for another adult) act as family caregivers, often coordinating care for an aging parent across siblings via chaotic 400-message family text threads, patient portal printouts, and pharmacy bottles.
 
 At **2:00 AM**, when a parent feels dizzy or needs an ER visit, the caregiver on duty doesn't need a chatty AI assistant — they need provable ground truth:
 
@@ -71,9 +71,9 @@ CareCite is designed to run on the **AWS Amplify Gen 3 Free Basic Plan** with ne
 
 | Service | Tier / Usage | Estimated Monthly Cost (1 Family / Hackathon Demo) |
 |---|---|---|
-| **AWS Amplify Gen 3 Hosting + Managed Postgres + Built-in Auth** | Free **Basic Plan** (`amplify.jsonc`, 1 backend capacity unit) | **\$0.00 / month** |
-| **Amazon Bedrock (`us.amazon.nova-2-lite-v1:0`)** | Pay-as-you-go via passwordless IAM integration (~700 input + ~250 output tokens per extraction/handoff; rate-limited to 30 req/hr per IP on public demo) | **~\$0.05 – \$0.50 / month** (for 500–2,000 caregiver updates) |
-| **Total Estimated Running Cost** | | **< \$1.00 / month** (free tier eligible) |
+| **AWS Amplify Gen 3 Hosting + Managed Postgres + Built-in Auth** | Free **Basic Plan** (`amplify.jsonc`, 1 backend capacity unit) | **$0.00 / month** |
+| **Amazon Bedrock (`us.amazon.nova-2-lite-v1:0`)** | Pay-as-you-go via passwordless IAM integration (~700 input + ~250 output tokens per extraction/handoff; rate-limited to 30 req/hr per IP on public demo) | **~$0.05 – $0.50 / month** (for 500–2,000 caregiver updates) |
+| **Total Estimated Running Cost** | | **< $1.00 / month** (free tier eligible) |
 
 ---
 
