@@ -153,7 +153,55 @@ export interface StaleDiffItem {
   source_id: string;
 }
 
-export type WaiverConsentScope = "account_signup" | "care_circle_create";
+export type WaiverConsentScope =
+  | "account_signup"
+  | "care_circle_create"
+  | "care_circle_join";
+
+export type CircleRole =
+  | "owner"
+  | "primary_caregiver"
+  | "contributor"
+  | "viewer";
+
+export type InvitableCircleRole = "primary_caregiver" | "contributor" | "viewer";
+
+export interface CareCircleMember {
+  id: string;
+  circle_id: string;
+  user_id: string;
+  email: string;
+  display_name: string;
+  role: CircleRole;
+  invited_by: string | null;
+  waiver_version: string | null;
+  waiver_accepted_at: string | null;
+  joined_at: string;
+}
+
+export interface CareCircleInvite {
+  id: string;
+  circle_id: string;
+  created_by: string;
+  invite_code: string;
+  invitee_label: string;
+  role: InvitableCircleRole;
+  expires_at: string;
+  revoked_at: string | null;
+  claimed_by: string | null;
+  claimed_at: string | null;
+  created_at: string;
+}
+
+export interface CircleInvitePreview {
+  valid: boolean;
+  reason: string;
+  circle_id: string | null;
+  patient_name: string;
+  role: InvitableCircleRole | "";
+  invited_by_name: string;
+  expires_at: string | null;
+}
 
 export interface WaiverConsent {
   id: string;
@@ -183,4 +231,6 @@ export interface CareCircleBundle {
   handoff: HandoffCard;
   guardrails: GuardrailEvent[];
   waiverConsent?: WaiverConsent | null;
+  members?: CareCircleMember[];
+  currentUserRole?: CircleRole;
 }

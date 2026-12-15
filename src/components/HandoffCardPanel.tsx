@@ -12,6 +12,7 @@ interface HandoffCardPanelProps {
   expanded: boolean;
   onExpand: (expanded: boolean) => void;
   refreshing: boolean;
+  canRefresh?: boolean;
   onRefresh: () => Promise<void>;
   onSelectFactKey: (factKey: string) => void;
 }
@@ -47,6 +48,7 @@ export function HandoffCardPanel({
   handoff,
   facts,
   refreshing,
+  canRefresh = true,
   expanded,
   onExpand,
   onRefresh,
@@ -134,7 +136,12 @@ export function HandoffCardPanel({
           <button className="text-link" onClick={() => onExpand(false)}><ArrowLeft size={17} /> Back</button>
           <div className="flex gap-2 flex-wrap">
             {print}
-            <button className="btn primary" disabled={empty || refreshing} onClick={onRefresh}>
+            <button
+              className="btn primary"
+              disabled={empty || refreshing || !canRefresh}
+              title={!canRefresh ? "Viewers have read-only access" : undefined}
+              onClick={onRefresh}
+            >
               <RefreshCw size={16} className={refreshing ? "animate-spin" : ""} />
               {refreshing ? "Refreshing…" : "Refresh card"}
             </button>

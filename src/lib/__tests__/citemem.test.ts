@@ -9,6 +9,7 @@ import {
 } from "../citemem";
 import { createEleanorDemoBundle } from "../demo-data";
 import { HIPAA_WAIVER_VERSION, validateWaiverConsent } from "../legal";
+import { canManageMembers, canVerifyRecords, canWriteToCircle } from "../roles";
 import type { CareFact } from "../types";
 
 describe("CareCite CiteMem Provenance Engine", () => {
@@ -196,5 +197,47 @@ describe("HIPAA Notice & Waiver Consent Invariants", () => {
       medical_disclaimer_acknowledged: true,
     });
     assert.equal(validCircle.ok, true);
+  });
+
+  it("validates care_circle_join waiver without requiring owner authority attestation", () => {
+    const validJoin = validateWaiverConsent({
+      scope: "care_circle_join",
+      circle_id: "circle-123",
+      waiver_version: HIPAA_WAIVER_VERSION,
+      hipaa_non_covered_acknowledged: true,
+      caregiver_authority_attested: false,
+      medical_disclaimer_acknowledged: true,
+    });
+    assert.equal(validJoin.ok, true);
+
+    const missingHipaaJoin = validateWaiverConsent({
+      scope: "care_circle_join",
+      circle_id: "circle-123",
+      waiver_version: HIPAA_WAIVER_VERSION,
+      hipaa_non_covered_acknowledged: false,
+      caregiver_authority_attested: false,
+      medical_disclaimer_acknowledged: true,
+    });
+    assert.equal(missingHipaaJoin.ok, false);
+  });
+});
+
+describe("Care Circle Role Permissions", () => {
+  it("enforces read/write/verify/manage boundaries per role", () => {
+    assert.equal(canManageMembers("owner"), true);
+    assert.equal(canVerifyRecords("owner"), true);
+    assert.equal(canWriteToCircle("owner"), true);
+
+    assert.equal(canManageMembers("primary_caregiver"), false);
+    assert.equal(canVerifyRecords("primary_caregiver"), true);
+    assert.equal(canWriteToCircle("primary_caregiver"), true);
+
+    assert.equal(canManageMembers("contributor"), false);
+    assert.equal(canVerifyRecords("contributor"), false);
+    assert.equal(canWriteToCircle("contributor"), true);
+
+    assert.equal(canManageMembers("viewer"), false);
+    assert.equal(canVerifyRecords("viewer"), false);
+    assert.equal(canWriteToCircle("viewer"), false);
   });
 });

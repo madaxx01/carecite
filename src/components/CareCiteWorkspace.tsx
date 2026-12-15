@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Activity, ArrowRight, ArrowUpRight, BadgeCheck, BookOpenCheck, CalendarDays, Check,
   ChevronDown, ChevronRight, CirclePlay, FileText, Files, LayoutGrid, Lock, LogIn,
-  LogOut, Pill, Plus, Quote, RotateCcw, ShieldAlert, ShieldCheck, Stethoscope, X,
+  LogOut, Pill, Plus, Quote, RotateCcw, ShieldAlert, ShieldCheck, Stethoscope, UserCog, Users, X,
 } from "lucide-react";
 import { getAmplifyBackend, hasAmplifyBackendConfig } from "@/lib/amplify-client";
 import {
@@ -23,6 +23,7 @@ import {
 import { buildBasedOnSnapshots, verifyVerbatimQuote } from "@/lib/citemem";
 import { createEleanorDemoBundle, DEMO_SCENARIOS, type DemoScenarioPreset } from "@/lib/demo-data";
 import { clearPendingSignupWaiver, readPendingSignupWaiver } from "@/lib/legal";
+import { canVerifyRecords, canWriteToCircle, CIRCLE_ROLE_META } from "@/lib/roles";
 import type {
   BlockedProposalResult,
   CareCircle,
@@ -36,10 +37,13 @@ import type {
   VerifiedProposalResult,
   WaiverConsent,
 } from "@/lib/types";
+import { AcceptInviteModal } from "./AcceptInviteModal";
+import { AccountSettingsModal } from "./AccountSettingsModal";
 import { AuthModal, Modal } from "./AuthModal";
 import { EvidenceDrawer, FactBadge } from "./EvidenceDrawer";
 import { HandoffCardPanel } from "./HandoffCardPanel";
 import { HipaaWaiverModal } from "./HipaaWaiverModal";
+import { MembersModal } from "./MembersModal";
 import { NewCircleModal } from "./NewCircleModal";
 import { SourceComposer } from "./SourceComposer";
 
@@ -82,12 +86,13 @@ export function CareCiteWorkspace() {
   const [authChecked, setAuthChecked] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [page, setPage] = useState<(typeof pages)[number]["name"]>("Overview");
-  const [panel, setPanel] = useState<"circles" | "profile" | "tour" | "composer" | null>(null);
+  const [panel, setPanel] = useState<"circles" | "profile" | "members" | "account" | "tour" | "composer" | null>(null);
   const [scenario, setScenario] = useState<DemoScenarioPreset>();
   const [expanded, setExpanded] = useState(false);
   const [newCircleModalOpen, setNewCircleModalOpen] = useState(false);
   const [hipaaModalOpen, setHipaaModalOpen] = useState(false);
   const [accountWaiverConsent, setAccountWaiverConsent] = useState<WaiverConsent | null>(null);
+  const [pendingInviteCode, setPendingInviteCode] = useState<string | null>(null);
 
   // Mode: "sandbox" (Eleanor's instant public Judge Sandbox) OR "cloud" (Amplify Gen 3 Postgres + RLS)
   const [mode, setMode] = useState<"sandbox" | "cloud">("sandbox");
@@ -130,12 +135,21 @@ export function CareCiteWorkspace() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  // Load persisted sandbox state on mount (browser-only, after hydration)
+  // Load persisted sandbox state and detect ?invite= link on mount (browser-only, after hydration)
   useEffect(() => {
     let cancelled = false;
     Promise.resolve().then(() => {
       if (cancelled) return;
       setSandboxLoaded(true);
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const invite = params.get("invite")?.trim();
+        if (invite) {
+          setPendingInviteCode(invite);
+        }
+      } catch {
+        // Ignore invalid URL
+      }
       try {
         const saved = window.localStorage.getItem(SANDBOX_STORAGE_KEY);
         if (saved) {
@@ -153,6 +167,20 @@ export function CareCiteWorkspace() {
     };
   }, []);
 
+  function clearInviteQueryParam() {
+    setPendingInviteCode(null);
+    if (typeof window === "undefined") return;
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("invite")) {
+        url.searchParams.delete("invite");
+        window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+      }
+    } catch {
+      // Ignore history API issues
+    }
+  }
+
   // Persist sandbox edits cleanly
   useEffect(() => {
     if (!sandboxLoaded || mode !== "sandbox") return;
@@ -165,7 +193,7 @@ export function CareCiteWorkspace() {
 
   // Load signed-in user's RLS-protected Postgres circles
   const refreshUserCircles = useCallback(
-    async (selectId?: string) => {
+    async (selectId?: string, overrideUserId?: string | null) => {
       setLoadingCloud(true);
       try {
         const { circles, error } = await listUserCircles();
@@ -176,7 +204,7 @@ export function CareCiteWorkspace() {
         setUserCircles(circles);
         const targetId = selectId || circles[0]?.id || null;
         if (targetId) {
-          const loaded = await loadCircleBundle(targetId);
+          const loaded = await loadCircleBundle(targetId, overrideUserId ?? user?.id);
           if (loaded.bundle) {
             setActiveCircleId(targetId);
             setBundle(loaded.bundle);
@@ -188,7 +216,7 @@ export function CareCiteWorkspace() {
         setLoadingCloud(false);
       }
     },
-    [showToast]
+    [showToast, user?.id]
   );
 
   const syncAccountWaiverConsent = useCallback(async (userEmail?: string) => {
@@ -279,10 +307,10 @@ export function CareCiteWorkspace() {
     showToast("success", "Eleanor’s demo circle has been reset.");
   }
 
-  async function handleSelectCloudCircle(circleId: string) {
+  async function handleSelectCloudCircle(circleId: string, overrideUserId?: string | null) {
     setLoadingCloud(true);
     try {
-      const { bundle: loaded, error } = await loadCircleBundle(circleId);
+      const { bundle: loaded, error } = await loadCircleBundle(circleId, overrideUserId ?? user?.id);
       if (error || !loaded) {
         showToast("error", error || "Could not load care circle.");
         return;
@@ -374,7 +402,7 @@ export function CareCiteWorkspace() {
         });
       }
 
-      const reloaded = await loadCircleBundle(activeCircleId);
+      const reloaded = await loadCircleBundle(activeCircleId, user?.id);
       if (reloaded.bundle) {
         setBundle(reloaded.bundle);
       }
@@ -534,7 +562,7 @@ export function CareCiteWorkspace() {
           showToast("error", error);
           return;
         }
-        const reloaded = await loadCircleBundle(activeCircleId);
+        const reloaded = await loadCircleBundle(activeCircleId, user?.id);
         if (reloaded.bundle) setBundle(reloaded.bundle);
         showToast(
           "success",
@@ -631,7 +659,7 @@ export function CareCiteWorkspace() {
           showToast("error", saved.error);
           return;
         }
-        const reloaded = await loadCircleBundle(activeCircleId);
+        const reloaded = await loadCircleBundle(activeCircleId, user?.id);
         if (reloaded.bundle) setBundle(reloaded.bundle);
       } else {
         setBundle((prev) => ({
@@ -704,6 +732,10 @@ export function CareCiteWorkspace() {
 
   const { circle, sources, facts, guardrails } = bundle;
   const demo = mode === "sandbox";
+  const activeRole = demo ? "owner" : (bundle.currentUserRole ?? "owner");
+  const canWrite = demo || canWriteToCircle(activeRole);
+  const canVerify = demo || canVerifyRecords(activeRole);
+  const memberCount = demo ? 2 : (bundle.members?.length || 1);
   const physician = circle.primary_physician?.split(" — ")[0];
   const birth = circle.patient_dob?.replace("(Age ", "(");
   const sortedSources = [...sources].sort((a, b) => Date.parse(b.observed_at) - Date.parse(a.observed_at));
@@ -784,7 +816,13 @@ export function CareCiteWorkspace() {
           )}
           <div className="profile-text">
             <button className="circle-select" onClick={() => setPanel("circles")} disabled={busy}>
-              {loadingCloud ? "Loading circle…" : demo ? "Demo circle" : "Private circle"}
+              {loadingCloud
+                ? "Loading circle…"
+                : demo
+                  ? "Demo circle"
+                  : activeRole === "owner"
+                    ? "Private circle"
+                    : `Shared circle · ${CIRCLE_ROLE_META[activeRole].shortLabel}`}
               <ChevronDown size={14} />
             </button>
             <h1>{circle.patient_name}</h1>
@@ -793,6 +831,9 @@ export function CareCiteWorkspace() {
               {physician && <span><Stethoscope size={17} /> {physician}</span>}
               <button onClick={() => setPanel("profile")} className="text-link">
                 View profile <ArrowUpRight size={15} />
+              </button>
+              <button onClick={() => setPanel("members")} className="text-link">
+                <Users size={15} /> Care team ({memberCount})
               </button>
             </div>
           </div>
@@ -805,7 +846,12 @@ export function CareCiteWorkspace() {
                   {page === "Overview" ? "Care ledger" : page}
                   <span className="count">{page === "Overview" ? recordCount : page === "Sources" ? sources.length : guardrails.length}</span>
                 </h2>
-                <button className="btn primary" disabled={busy} onClick={() => addSource()}>
+                <button
+                  className="btn primary"
+                  disabled={busy || !canWrite}
+                  title={!canWrite ? "Read-only viewers cannot add sources" : undefined}
+                  onClick={() => addSource()}
+                >
                   <Plus size={18} /> Add source
                 </button>
               </div>
@@ -904,6 +950,7 @@ export function CareCiteWorkspace() {
               handoff={bundle.handoff}
               facts={facts}
               refreshing={refreshingHandoff}
+              canRefresh={canWrite}
               expanded={expanded}
               onExpand={viewHandoff}
               onRefresh={handleRefreshHandoff}
@@ -984,16 +1031,32 @@ export function CareCiteWorkspace() {
           <button className="option" disabled={busy} onClick={switchToSandbox}>
             <CirclePlay size={18} /> Eleanor Vance · Demo {demo && <Check size={17} />}
           </button>
-          {userCircles.map((c) => (
-            <button className="option" key={c.id} disabled={busy} onClick={() => handleSelectCloudCircle(c.id)}>
-              <Lock size={17} /> {c.patient_name} {activeCircleId === c.id && <Check size={17} />}
-            </button>
-          ))}
+          {userCircles.map((c) => {
+            const isShared = Boolean(c.owner_id && user && c.owner_id !== user.id);
+            return (
+              <button className="option" key={c.id} disabled={busy} onClick={() => handleSelectCloudCircle(c.id)}>
+                {isShared ? <Users size={17} /> : <Lock size={17} />}
+                <span>
+                  {c.patient_name}
+                  {isShared && <span className="caption">Shared care circle</span>}
+                </span>
+                {activeCircleId === c.id && <Check size={17} />}
+              </button>
+            );
+          })}
           <div className="button-row">
             {user ? (
               <>
                 <button className="btn primary" disabled={busy} onClick={() => { setPanel(null); setNewCircleModalOpen(true); }}>
                   <Plus size={17} /> New circle
+                </button>
+                {!demo && (
+                  <button className="btn" disabled={busy} onClick={() => setPanel("members")}>
+                    <Users size={16} /> Care team
+                  </button>
+                )}
+                <button className="btn" disabled={busy} onClick={() => setPanel("account")}>
+                  <UserCog size={16} /> Account
                 </button>
                 <button className="btn" disabled={busy} onClick={handleSignOut}><LogOut size={16} /> Sign out</button>
               </>
@@ -1028,6 +1091,8 @@ export function CareCiteWorkspace() {
           demo={demo}
           initialScenario={scenario}
           existingFacts={facts}
+          defaultAuthorName={!demo ? (user?.name || user?.email || "") : undefined}
+          canOverrideVerified={canVerify}
           onClose={() => setPanel(null)}
           onCommitSourceAndFacts={async (payload) => {
             await handleCommitSourceAndFacts(payload);
@@ -1041,6 +1106,60 @@ export function CareCiteWorkspace() {
         />
       )}
 
+      {panel === "members" && (
+        <MembersModal
+          open
+          demo={demo}
+          circleId={circle.id}
+          patientName={circle.patient_name}
+          currentUserId={user?.id ?? null}
+          currentUserRole={activeRole}
+          initialMembers={bundle.members}
+          onClose={() => setPanel(null)}
+          onMembersChanged={async () => {
+            if (!demo && activeCircleId) {
+              const reloaded = await loadCircleBundle(activeCircleId, user?.id);
+              if (reloaded.bundle) setBundle(reloaded.bundle);
+            }
+          }}
+          onLeftCircle={async () => {
+            const { circles } = await listUserCircles();
+            setUserCircles(circles);
+            if (circles.length) {
+              await handleSelectCloudCircle(circles[0].id);
+            } else {
+              switchToSandbox();
+            }
+            showToast("success", "You left that care circle.");
+          }}
+          onOpenAuth={() => setAuthModalOpen(true)}
+        />
+      )}
+
+      {panel === "account" && user && (
+        <AccountSettingsModal
+          open
+          user={user}
+          ownedCircleCount={userCircles.filter((c) => !c.owner_id || c.owner_id === user.id).length}
+          sharedCircleCount={userCircles.filter((c) => Boolean(c.owner_id && c.owner_id !== user.id)).length}
+          onClose={() => setPanel(null)}
+          onProfileUpdated={async (updated) => {
+            setUser(updated);
+            if (!demo && activeCircleId) {
+              const reloaded = await loadCircleBundle(activeCircleId, updated.id);
+              if (reloaded.bundle) setBundle(reloaded.bundle);
+            }
+          }}
+          onAccountDeleted={async () => {
+            setUser(null);
+            setUserCircles([]);
+            setAccountWaiverConsent(null);
+            switchToSandbox();
+            showToast("success", "Your CareCite account has been permanently deleted.");
+          }}
+        />
+      )}
+
       <EvidenceDrawer
         factKey={selectedFactKey}
         facts={facts}
@@ -1049,6 +1168,8 @@ export function CareCiteWorkspace() {
         onChangeStatus={handleChangeFactStatus}
         notice={toast}
         busy={busy}
+        canWrite={canWrite}
+        canVerify={canVerify}
       />
 
       {authModalOpen && (
@@ -1060,8 +1181,29 @@ export function CareCiteWorkspace() {
             await syncAccountWaiverConsent(authedUser.email);
             const { circles } = await listUserCircles();
             setUserCircles(circles);
-            if (circles.length) await handleSelectCloudCircle(circles[0].id);
+            if (pendingInviteCode) return;
+            if (circles.length) await handleSelectCloudCircle(circles[0].id, authedUser.id);
             else setNewCircleModalOpen(true);
+          }}
+        />
+      )}
+
+      {pendingInviteCode && !authModalOpen && (
+        <AcceptInviteModal
+          inviteCode={pendingInviteCode}
+          user={user}
+          onClose={clearInviteQueryParam}
+          onRequestAuth={() => setAuthModalOpen(true)}
+          onJoined={async (res) => {
+            clearInviteQueryParam();
+            await refreshUserCircles(res.circle_id, user?.id);
+            await syncAccountWaiverConsent(user?.email);
+            showToast(
+              "success",
+              res.already_member
+                ? `Opened ${res.patient_name}’s care circle.`
+                : `Joined ${res.patient_name}’s care circle as ${CIRCLE_ROLE_META[res.role].label}.`
+            );
           }}
         />
       )}

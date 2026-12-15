@@ -60,6 +60,8 @@ strong { font-weight: 700; }
 .primary:hover:enabled { background: #104736; }
 .danger { color: var(--red); border-color: #e8cfc5; }
 .danger:hover:enabled { background: #fff3ef; }
+.danger-solid { background: var(--red); color: white; border-color: transparent; }
+.danger-solid:hover:enabled { background: #852b20; }
 .text-link { gap: 4px; color: var(--green); font-size: 13px; }
 .text-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .button-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 22px; }
@@ -128,14 +130,14 @@ nav [aria-current]::after {
 .profile h1 { margin: 5px 0 13px; }
 .patient-info, .patient-info span { display: flex; align-items: center; gap: 8px; }
 .patient-info { flex-wrap: wrap; gap: 8px 16px; font-size: 13.5px; color: var(--body); }
-.patient-info span + span::before, .patient-info span + button::before {
+.patient-info span + span::before, .patient-info span + button::before, .patient-info button + button::before {
   content: "";
   background: #bfcdc1;
   height: 14px;
   width: 1px;
   margin-right: 8px;
 }
-.patient-info span + button::before { margin-right: 12px; }
+.patient-info span + button::before, .patient-info button + button::before { margin-right: 12px; }
 .patient-info svg { color: var(--green); }
 
 /* Ledger */
@@ -361,7 +363,18 @@ body:has(dialog[open]) { overflow: hidden; }
 .step { display: grid; place-items: center; flex: none; width: 34px; height: 34px; background: var(--soft); border-radius: 50%; color: var(--green); }
 .option .caption { margin-top: 4px; }
 .switch { display: flex; gap: 5px; background: #eff3ef; padding: 5px; border-radius: 12px; margin: 18px 0; }
-.switch button { flex: 1; height: 36px; color: var(--body); font-weight: 600; font-size: 13px; }
+.switch button {
+  flex: 1;
+  min-height: 36px;
+  padding: 6px 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  color: var(--body);
+  font-weight: 600;
+  font-size: 13px;
+}
 .switch button[aria-pressed="true"] { color: var(--green); background: white; border-radius: 8px; box-shadow: 0 1px 3px #1836301a; }
 .form { display: grid; gap: 17px; min-width: 0; }
 .form .btn { min-height: 44px; }
@@ -500,6 +513,76 @@ mark { background: #ffe497; color: #3c2f1f; }
   color: var(--muted);
 }
 
+/* Care team & invites */
+.members-block + .members-block {
+  margin-top: 22px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.members-block h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.members-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.members-heading h3 { margin-bottom: 0; }
+.member-list, .pending-invites { display: grid; gap: 10px; }
+.member-row, .invite-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 13px 15px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: #fbfcf9;
+}
+.member-info { min-width: 0; flex: 1 1 220px; }
+.member-name { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.member-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.role-select { width: auto; min-width: 160px; padding: 7px 10px; font-size: 13px; }
+.danger-icon { color: var(--red); background: #fff3ef; }
+.danger-icon:hover:enabled { background: #ffe4dc; }
+.waiver-pill { display: inline-flex; align-items: center; gap: 4px; color: var(--green); font-weight: 600; }
+.invite-ready { margin-top: 14px; }
+.invite-ready-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.invite-url {
+  display: block;
+  margin-top: 8px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: white;
+  border: 1px solid #c6e0d1;
+  font-size: 12px;
+  word-break: break-all;
+  color: var(--ink);
+}
+.pending-invites { margin-top: 16px; }
+.delete-impact-list {
+  display: grid;
+  gap: 5px;
+  padding-left: 18px;
+  list-style: disc;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.notice.error p strong { display: inline; }
+
 /* Small laptops and phones */
 @media (max-width: 1270px) {
   :root { --pad: 22px; }
@@ -519,7 +602,7 @@ mark { background: #ffe497; color: #3c2f1f; }
   .profile-text { max-width: 400px; }
   .profile { gap: 16px; padding: 20px; min-height: 162px; }
   .portrait { width: 90px; height: 90px; }
-  .patient-info span + span::before, .patient-info span + button::before { margin-right: 3px; }
+  .patient-info span + span::before, .patient-info span + button::before, .patient-info button + button::before { margin-right: 3px; }
   .columns { grid-template-columns: minmax(0, 1fr) 328px; gap: 16px; }
   .side h2 { font-size: 21px; gap: 7px; }
   .side { gap: 16px; }
@@ -573,7 +656,7 @@ mark { background: #ffe497; color: #3c2f1f; }
   .portrait { width: 76px; height: 76px; border-width: 3px; }
   .landscape { width: 62%; }
   .patient-info, .patient-info .text-link { font-size: 12px; }
-  .patient-info span + button::before { display: none; }
+  .patient-info span + button::before, .patient-info button + button::before { display: none; }
   .columns { gap: 14px; }
   .filters { gap: 6px; }
   .filter { padding: 5px 11px; min-height: 33px; }

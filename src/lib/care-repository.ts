@@ -8,12 +8,17 @@ import type {
   BasedOnSnapshot,
   CareCircle,
   CareCircleBundle,
+  CareCircleInvite,
+  CareCircleMember,
   CareFact,
   CareSource,
+  CircleInvitePreview,
+  CircleRole,
   FactStatus,
   GuardrailEvent,
   GuardrailEventType,
   HandoffCard,
+  InvitableCircleRole,
   ProposedFactChange,
   SourceOrigin,
   WaiverConsent,
@@ -36,12 +41,15 @@ export async function listUserCircles(): Promise<{
   return { circles: (data ?? []) as CareCircle[], error: null };
 }
 
-export async function loadCircleBundle(circleId: string): Promise<{
+export async function loadCircleBundle(
+  circleId: string,
+  currentUserId?: string | null
+): Promise<{
   bundle: CareCircleBundle | null;
   error: string | null;
 }> {
   const backend = getAmplifyBackend();
-  const [circleRes, sourcesRes, factsRes, handoffRes, guardrailsRes, waiverRes] =
+  const [circleRes, sourcesRes, factsRes, handoffRes, guardrailsRes, waiverRes, membersRes] =
     await Promise.all([
       backend.from("care_circles").select("*").eq("id", circleId).single(),
       backend
@@ -72,6 +80,11 @@ export async function loadCircleBundle(circleId: string): Promise<{
         .order("accepted_at", { ascending: false })
         .limit(1)
         .maybeSingle(),
+      backend
+        .from("care_circle_members")
+        .select("*")
+        .eq("circle_id", circleId)
+        .order("joined_at", { ascending: true }),
     ]);
 
   if (circleRes.error || !circleRes.data) {
@@ -111,14 +124,25 @@ export async function loadCircleBundle(circleId: string): Promise<{
     };
   }
 
+  const circle = circleRes.data as CareCircle;
+  const members = membersRes.error ? [] : ((membersRes.data ?? []) as CareCircleMember[]);
+  let currentUserRole: CircleRole | undefined;
+  if (currentUserId) {
+    currentUserRole =
+      members.find((m) => m.user_id === currentUserId)?.role ??
+      (circle.owner_id === currentUserId ? "owner" : undefined);
+  }
+
   return {
     bundle: {
-      circle: circleRes.data as CareCircle,
+      circle,
       sources: (sourcesRes.data ?? []) as CareSource[],
       facts,
       handoff,
       guardrails: (guardrailsRes.data ?? []) as GuardrailEvent[],
       waiverConsent: waiverRes.error ? null : ((waiverRes.data as WaiverConsent | null) ?? null),
+      members,
+      currentUserRole,
     },
     error: null,
   };
@@ -538,4 +562,195 @@ export async function saveRefreshedHandoffToPostgres(params: {
     };
   }
   return { handoff: data as HandoffCard, error: null };
+}
+
+export async function listCircleMembers(circleId: string): Promise<{
+  members: CareCircleMember[];
+  error: string | null;
+}> {
+  const backend = getAmplifyBackend();
+  const { data, error } = await backend
+    .from("care_circle_members")
+    .select("*")
+    .eq("circle_id", circleId)
+    .order("joined_at", { ascending: true });
+
+  if (error) {
+    return { members: [], error: error.message || "Could not load circle members." };
+  }
+  return { members: (data ?? []) as CareCircleMember[], error: null };
+}
+
+export async function listCircleInvites(circleId: string): Promise<{
+  invites: CareCircleInvite[];
+  error: string | null;
+}> {
+  const backend = getAmplifyBackend();
+  const { data, error } = await backend
+    .from("care_circle_invites")
+    .select("*")
+    .eq("circle_id", circleId)
+    .order("created_at", { ascending: false })
+    .limit(25);
+
+  if (error) {
+    return { invites: [], error: error.message || "Could not load invites." };
+  }
+  return { invites: (data ?? []) as CareCircleInvite[], error: null };
+}
+
+export async function createCircleInvite(input: {
+  circle_id: string;
+  role: InvitableCircleRole;
+  invitee_label?: string;
+}): Promise<{ invite: CareCircleInvite | null; error: string | null }> {
+  const backend = getAmplifyBackend();
+  const { data, error } = await backend
+    .from("care_circle_invites")
+    .insert({
+      circle_id: input.circle_id,
+      role: input.role,
+      invitee_label: input.invitee_label?.trim() || "",
+    })
+    .select()
+    .single();
+
+  if (error || !data) {
+    return {
+      invite: null,
+      error: error?.message || "Could not create invite link.",
+    };
+  }
+  return { invite: data as CareCircleInvite, error: null };
+}
+
+export async function revokeCircleInvite(
+  inviteId: string
+): Promise<{ error: string | null }> {
+  const backend = getAmplifyBackend();
+  const { error } = await backend
+    .from("care_circle_invites")
+    .update({ revoked_at: new Date().toISOString() })
+    .eq("id", inviteId);
+
+  return { error: error?.message ?? null };
+}
+
+export async function updateCircleMemberRole(
+  memberId: string,
+  role: InvitableCircleRole
+): Promise<{ member: CareCircleMember | null; error: string | null }> {
+  const backend = getAmplifyBackend();
+  const { data, error } = await backend
+    .from("care_circle_members")
+    .update({ role })
+    .eq("id", memberId)
+    .select()
+    .single();
+
+  if (error || !data) {
+    return {
+      member: null,
+      error: error?.message || "Could not update caregiver role.",
+    };
+  }
+  return { member: data as CareCircleMember, error: null };
+}
+
+export async function removeCircleMember(
+  memberId: string
+): Promise<{ error: string | null }> {
+  const backend = getAmplifyBackend();
+  const { error } = await backend
+    .from("care_circle_members")
+    .delete()
+    .eq("id", memberId);
+
+  return { error: error?.message ?? null };
+}
+
+export async function previewCircleInvite(inviteCode: string): Promise<{
+  preview: CircleInvitePreview | null;
+  error: string | null;
+}> {
+  const backend = getAmplifyBackend();
+  const { data, error } = await backend.rpc("preview_circle_invite", {
+    p_invite_code: inviteCode.trim(),
+  });
+
+  if (error) {
+    return { preview: null, error: error.message || "Could not inspect invite link." };
+  }
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row) {
+    return {
+      preview: {
+        valid: false,
+        reason: "This invite link was not found.",
+        circle_id: null,
+        patient_name: "",
+        role: "",
+        invited_by_name: "",
+        expires_at: null,
+      },
+      error: null,
+    };
+  }
+  return { preview: row as CircleInvitePreview, error: null };
+}
+
+export async function acceptCircleInvite(params: {
+  inviteCode: string;
+  waiverVersion?: string;
+  hipaaAcknowledged: boolean;
+  medicalAcknowledged: boolean;
+}): Promise<{
+  result: {
+    circle_id: string;
+    patient_name: string;
+    role: CircleRole;
+    already_member: boolean;
+  } | null;
+  error: string | null;
+}> {
+  const version = (params.waiverVersion ?? HIPAA_WAIVER_VERSION).trim();
+  const check = validateWaiverConsent({
+    scope: "care_circle_join",
+    circle_id: "invite",
+    waiver_version: version,
+    hipaa_non_covered_acknowledged: params.hipaaAcknowledged,
+    caregiver_authority_attested: false,
+    medical_disclaimer_acknowledged: params.medicalAcknowledged,
+  });
+  if (!check.ok) {
+    return { result: null, error: check.reason };
+  }
+
+  const backend = getAmplifyBackend();
+  const { data, error } = await backend.rpc("accept_circle_invite", {
+    p_invite_code: params.inviteCode.trim(),
+    p_waiver_version: version,
+    p_hipaa_acknowledged: params.hipaaAcknowledged,
+    p_medical_acknowledged: params.medicalAcknowledged,
+  });
+
+  if (error) {
+    return {
+      result: null,
+      error: error.message || "Could not accept care circle invite.",
+    };
+  }
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row) {
+    return { result: null, error: "Invite acceptance returned no result." };
+  }
+  return {
+    result: row as {
+      circle_id: string;
+      patient_name: string;
+      role: CircleRole;
+      already_member: boolean;
+    },
+    error: null,
+  };
 }

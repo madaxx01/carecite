@@ -73,14 +73,14 @@ export function validateWaiverConsent(
         "You must acknowledge the non-medical-advice disclaimer and liability waiver.",
     };
   }
-  if (input.scope === "care_circle_create") {
+  if (input.scope === "care_circle_create" || input.scope === "care_circle_join") {
     if (!input.circle_id || !input.circle_id.trim()) {
       return {
         ok: false,
         reason: "A care circle ID is required to record circle-level consent.",
       };
     }
-    if (!input.caregiver_authority_attested) {
+    if (input.scope === "care_circle_create" && !input.caregiver_authority_attested) {
       return {
         ok: false,
         reason:

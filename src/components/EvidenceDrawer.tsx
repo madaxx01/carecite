@@ -13,6 +13,8 @@ interface EvidenceDrawerProps {
   onChangeStatus: (fact: CareFact, nextStatus: FactStatus) => Promise<void>;
   notice: { kind: "success" | "warn" | "error"; text: string } | null;
   busy?: boolean;
+  canWrite?: boolean;
+  canVerify?: boolean;
 }
 
 const ORIGIN_LABELS: Record<string, string> = {
@@ -43,6 +45,8 @@ export function EvidenceDrawer({
   onChangeStatus,
   notice,
   busy = false,
+  canWrite = true,
+  canVerify = true,
 }: EvidenceDrawerProps) {
   if (!factKey) return null;
 
@@ -68,17 +72,24 @@ export function EvidenceDrawer({
         <p className="caption">Verifying a record protects it from conflicting informal updates.</p>
       )}
       <div className="button-row">
-        {current.status !== "verified" && (
+        {canVerify && current.status !== "verified" && (
           <button className="btn primary" disabled={busy} onClick={() => onChangeStatus(current, "verified")}>
             <BadgeCheck size={17} /> Verify &amp; lock
           </button>
         )}
-        {current.status !== "refuted" && (
+        {canWrite && (canVerify || current.status !== "verified") && current.status !== "refuted" && (
           <button className="btn danger" disabled={busy} onClick={() => onChangeStatus(current, "refuted")}>
             Mark discontinued
           </button>
         )}
       </div>
+      {!canVerify && (
+        <p className="caption mt-2">
+          {canWrite
+            ? "Only the circle owner or a primary caregiver can verify or modify verified records."
+            : "You have read-only viewer access to this care circle."}
+        </p>
+      )}
 
       {notice && <p role="status" className={`notice mt-4 ${notice.kind}`}>{notice.text}</p>}
       <h3 className="section-label"><History size={17} /> Revision history</h3>

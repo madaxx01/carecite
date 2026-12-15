@@ -20,6 +20,8 @@ interface SourceComposerProps {
   onClose: () => void;
   initialScenario?: DemoScenarioPreset;
   demo: boolean;
+  defaultAuthorName?: string;
+  canOverrideVerified?: boolean;
   onCommitSourceAndFacts: (payload: {
     origin: SourceOrigin;
     author_name: string;
@@ -45,13 +47,17 @@ export function SourceComposer({
   existingFacts,
   initialScenario,
   demo,
+  defaultAuthorName,
+  canOverrideVerified = true,
   onClose,
   onCommitSourceAndFacts,
   onRecordTourStep,
   onOpenHipaaNotice,
 }: SourceComposerProps) {
   const [origin, setOrigin] = useState<SourceOrigin>(initialScenario?.origin ?? "portal_summary");
-  const [authorName, setAuthorName] = useState(initialScenario?.author_name ?? "");
+  const [authorName, setAuthorName] = useState(
+    initialScenario?.author_name ?? defaultAuthorName ?? ""
+  );
   const [title, setTitle] = useState(initialScenario?.title ?? "");
   const [body, setBody] = useState(initialScenario?.body ?? "");
   const [extracting, setExtracting] = useState(false);
@@ -184,7 +190,11 @@ export function SourceComposer({
           )
       );
 
-      const finalAccepted = [...preview.result.accepted, ...promotedConflicts];
+      const finalAccepted = [...preview.result.accepted, ...promotedConflicts].map((item) =>
+        !canOverrideVerified && item.proposal.status === "verified"
+          ? { ...item, proposal: { ...item.proposal, status: "active" as const } }
+          : item
+      );
 
       await onCommitSourceAndFacts({
         origin,
@@ -246,10 +256,16 @@ export function SourceComposer({
                 <p><strong>Verified</strong> · {conflict?.existing_value}</p>
                 <p><strong>Proposed</strong> · {proposal.value_text}</p>
                 <p>“{proposal.evidence_quote}”</p>
-                <button className="btn" disabled={busy} aria-pressed={override} onClick={() => toggleOverrideConflict(proposal.fact_key)}>
-                  {override ? "Undo override" : "Override verified lock"}
-                </button>
-                <p>{override ? "Saving will add the proposed revision." : "The verified record will stay unchanged."}</p>
+                {canOverrideVerified ? (
+                  <>
+                    <button className="btn" disabled={busy} aria-pressed={override} onClick={() => toggleOverrideConflict(proposal.fact_key)}>
+                      {override ? "Undo override" : "Override verified lock"}
+                    </button>
+                    <p>{override ? "Saving will add the proposed revision." : "The verified record will stay unchanged."}</p>
+                  </>
+                ) : (
+                  <p>The verified record will stay unchanged. Only the circle owner or a primary caregiver can override a verified lock.</p>
+                )}
               </section>
             );
           })}

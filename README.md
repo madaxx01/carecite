@@ -34,7 +34,7 @@ Millions of families coordinate care for aging parents across scattered group te
 | **Caregiver `Verify` Lock** | Once a primary caregiver verifies a clinical order, informal sibling texts or `tentative` guesses are intercepted (`VERIFIED_LOCK_BLOCKED`) instead of silently overwriting verified instructions. |
 | **Append-Only Revision Trails** | Dosage changes (`10mg → 5mg`) never overwrite history — they append `rev 2` pointing `supersedes_id` to `rev 1` so anyone can inspect the complete timeline and highlighted source quotes. |
 | **Atomic `STALE` ER Handoff Card** | The printable 1-page Shift Handoff & Emergency Card stores `based_on_fact_ids`. A Postgres `AFTER INSERT OR UPDATE` trigger (`public.mark_handoff_cards_stale()`) atomically flips `handoff_cards.is_stale = true` in the same transaction whenever any underlying care fact changes — surfacing an unmistakable crimson **STALE** banner with exact inline quote diffs until rebuilt via Bedrock. |
-| **Strict Row-Level Security (RLS)** | All 5 Postgres tables enforce `auth.uid() = owner_id` RLS policies for private care circles, while the public **Eleanor Vance Judge Sandbox** runs zero-login right on the landing page. |
+| **Multi-Caregiver Circles & Role-Based RLS** | Private care circles support shared membership (`care_circle_members` + expiring one-time `care_circle_invites` links) with database-enforced RLS roles (`owner`, `primary_caregiver`, `contributor`, `viewer`). Invited caregivers accept the HIPAA Notice & Waiver on join, and `contributor` accounts cannot overwrite `verified` records even at the Postgres RLS layer. The public **Eleanor Vance Judge Sandbox** remains zero-login right on the landing page. |
 
 ---
 
