@@ -153,10 +153,34 @@ export interface StaleDiffItem {
   source_id: string;
 }
 
+export type WaiverConsentScope = "account_signup" | "care_circle_create";
+
+export interface WaiverConsent {
+  id: string;
+  owner_id?: string;
+  circle_id: string | null;
+  scope: WaiverConsentScope;
+  waiver_version: string;
+  hipaa_non_covered_acknowledged: boolean;
+  caregiver_authority_attested: boolean;
+  medical_disclaimer_acknowledged: boolean;
+  accepted_at: string;
+}
+
+export interface WaiverConsentInput {
+  scope: WaiverConsentScope;
+  circle_id?: string | null;
+  waiver_version?: string;
+  hipaa_non_covered_acknowledged: boolean;
+  caregiver_authority_attested: boolean;
+  medical_disclaimer_acknowledged: boolean;
+}
+
 export interface CareCircleBundle {
   circle: CareCircle;
   sources: CareSource[];
   facts: CareFact[];
   handoff: HandoffCard;
   guardrails: GuardrailEvent[];
+  waiverConsent?: WaiverConsent | null;
 }

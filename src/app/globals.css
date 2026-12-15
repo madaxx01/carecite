@@ -281,6 +281,9 @@ nav [aria-current]::after {
 .empty h3 { margin: 12px 0 6px; }
 footer { text-align: center; padding: 32px 0; color: var(--muted); font-size: 12px; }
 footer p + p { margin-top: 5px; }
+.footer-links { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
+.inline-link { color: var(--green); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.inline-link:hover { color: #104736; }
 
 /* Full handoff */
 .sheet:not(.expanded) { display: none; }
@@ -425,6 +428,77 @@ blockquote {
 }
 .quote-label { display: flex; align-items: center; gap: 7px; font: 600 12px var(--font-jakarta), sans-serif; margin-bottom: 8px; }
 mark { background: #ffe497; color: #3c2f1f; }
+
+/* HIPAA notice & waiver */
+.consent-box {
+  display: grid;
+  gap: 11px;
+  padding: 14px 16px;
+  background: #f5f7f3;
+  border: 1px solid #d9e2dc;
+  border-radius: 13px;
+}
+.consent-heading {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--green);
+}
+.consent-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--body);
+  cursor: pointer;
+}
+.consent-check input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin-top: 2px;
+  padding: 0;
+  border-radius: 5px;
+  accent-color: var(--green);
+  cursor: pointer;
+}
+.privacy-reminder {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 11px 13px;
+  border-radius: 11px;
+  background: #f6f8f4;
+  border: 1px solid var(--line);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.privacy-reminder svg { color: var(--green); margin-top: 2px; }
+.waiver-meta { margin-bottom: 14px; }
+.waiver-callout { margin-bottom: 14px; }
+.waiver-recorded { margin-bottom: 16px; }
+.waiver-sections { display: grid; gap: 14px; margin-block: 16px; }
+.waiver-section {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: #fbfcf9;
+}
+.waiver-section h3 { font-size: 14.5px; margin-bottom: 5px; color: var(--ink); }
+.waiver-section p { font-size: 13px; line-height: 1.65; color: var(--body); }
+.waiver-footnote { margin-top: 4px; line-height: 1.55; }
+.handoff-disclaimer {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
 
 /* Small laptops and phones */
 @media (max-width: 1270px) {
@@ -592,4 +666,5 @@ mark { background: #ffe497; color: #3c2f1f; }
   .summary section, .diff, .sheet .alerts { break-inside: avoid; }
   .citation { font-size: 10pt; padding: 0 2px; text-decoration: underline; }
   .notice.error { border: 2px solid currentColor; }
+  .handoff-disclaimer { font-size: 8.5pt; color: #333; border-top: 1px solid #bbb; margin-top: 10pt; padding-top: 6pt; }
 }

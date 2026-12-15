@@ -2,6 +2,7 @@
 
 import { ArrowLeft, ArrowRight, FileHeart, Printer, RefreshCw, TriangleAlert } from "lucide-react";
 import { computeStaleDiffs } from "@/lib/citemem";
+import { HANDOFF_PRINT_DISCLAIMER } from "@/lib/legal";
 import type { CareCircle, CareFact, HandoffCard } from "@/lib/types";
 
 interface HandoffCardPanelProps {
@@ -182,6 +183,7 @@ export function HandoffCardPanel({
           </p>
         )}
         <p className="caption no-print">Select a citation to see its source and revision history. Refreshing rebuilds the summary with Amazon Bedrock.</p>
+        <p className="handoff-disclaimer">{HANDOFF_PRINT_DISCLAIMER}</p>
       </article>
       {!expanded && !isStale && alerts && <div className="no-print">{alerts}</div>}
       {!expanded && isStale && (

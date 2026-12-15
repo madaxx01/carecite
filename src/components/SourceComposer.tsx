@@ -5,6 +5,7 @@ import { ArrowLeft, CheckCircle2, Lock, ShieldAlert, Sparkles } from "lucide-rea
 import { Modal } from "./AuthModal";
 import { DEMO_SCENARIOS, type DemoScenarioPreset } from "@/lib/demo-data";
 import { evaluateProposals } from "@/lib/citemem";
+import { SOURCE_PRIVACY_REMINDER } from "@/lib/legal";
 import type {
   BlockedProposalResult,
   CareFact,
@@ -29,6 +30,7 @@ interface SourceComposerProps {
     repairAttempts: number;
   }) => Promise<void>;
   onRecordTourStep?: (step: "quote_gate" | "stale_card") => void;
+  onOpenHipaaNotice?: () => void;
 }
 
 const ORIGIN_OPTIONS: { value: SourceOrigin; label: string }[] = [
@@ -46,6 +48,7 @@ export function SourceComposer({
   onClose,
   onCommitSourceAndFacts,
   onRecordTourStep,
+  onOpenHipaaNotice,
 }: SourceComposerProps) {
   const [origin, setOrigin] = useState<SourceOrigin>(initialScenario?.origin ?? "portal_summary");
   const [authorName, setAuthorName] = useState(initialScenario?.author_name ?? "");
@@ -316,6 +319,21 @@ export function SourceComposer({
                 Original message
                 <textarea rows={5} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Paste the full text here…" />
               </label>
+              <p className="privacy-reminder">
+                <ShieldAlert size={15} />
+                <span>
+                  {SOURCE_PRIVACY_REMINDER}{" "}
+                  {onOpenHipaaNotice && (
+                    <button
+                      type="button"
+                      className="inline-link"
+                      onClick={onOpenHipaaNotice}
+                    >
+                      Read HIPAA Notice
+                    </button>
+                  )}
+                </span>
+              </p>
               {error && <p className="notice error" role="alert">{error}</p>}
               <button type="submit" className="btn primary" disabled={busy || body.trim().length < 5}>
                 <Sparkles size={17} /> {extracting ? "Checking quotes…" : "Extract with Amazon Bedrock"}

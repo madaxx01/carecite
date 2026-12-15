@@ -10,16 +10,19 @@ import { getAmplifyBackend, hasAmplifyBackendConfig } from "@/lib/amplify-client
 import {
   commitFactToPostgres,
   createPrivateCircle,
+  getLatestAccountWaiverConsent,
   insertSourceToPostgres,
   listUserCircles,
   loadCircleBundle,
   logGuardrailEventToPostgres,
+  recordWaiverConsent,
   saveRefreshedHandoffToPostgres,
   seedSampleCircleForUser,
   updateFactStatusInPostgres,
 } from "@/lib/care-repository";
 import { buildBasedOnSnapshots, verifyVerbatimQuote } from "@/lib/citemem";
 import { createEleanorDemoBundle, DEMO_SCENARIOS, type DemoScenarioPreset } from "@/lib/demo-data";
+import { clearPendingSignupWaiver, readPendingSignupWaiver } from "@/lib/legal";
 import type {
   BlockedProposalResult,
   CareCircle,
@@ -31,10 +34,12 @@ import type {
   GuardrailEvent,
   SourceOrigin,
   VerifiedProposalResult,
+  WaiverConsent,
 } from "@/lib/types";
 import { AuthModal, Modal } from "./AuthModal";
 import { EvidenceDrawer, FactBadge } from "./EvidenceDrawer";
 import { HandoffCardPanel } from "./HandoffCardPanel";
+import { HipaaWaiverModal } from "./HipaaWaiverModal";
 import { NewCircleModal } from "./NewCircleModal";
 import { SourceComposer } from "./SourceComposer";
 
@@ -81,6 +86,8 @@ export function CareCiteWorkspace() {
   const [scenario, setScenario] = useState<DemoScenarioPreset>();
   const [expanded, setExpanded] = useState(false);
   const [newCircleModalOpen, setNewCircleModalOpen] = useState(false);
+  const [hipaaModalOpen, setHipaaModalOpen] = useState(false);
+  const [accountWaiverConsent, setAccountWaiverConsent] = useState<WaiverConsent | null>(null);
 
   // Mode: "sandbox" (Eleanor's instant public Judge Sandbox) OR "cloud" (Amplify Gen 3 Postgres + RLS)
   const [mode, setMode] = useState<"sandbox" | "cloud">("sandbox");
@@ -184,6 +191,28 @@ export function CareCiteWorkspace() {
     [showToast]
   );
 
+  const syncAccountWaiverConsent = useCallback(async (userEmail?: string) => {
+    const pending = readPendingSignupWaiver();
+    if (pending && (!userEmail || pending.email === userEmail.trim().toLowerCase())) {
+      const recorded = await recordWaiverConsent({
+        scope: "account_signup",
+        waiver_version: pending.waiver_version,
+        hipaa_non_covered_acknowledged: true,
+        caregiver_authority_attested: false,
+        medical_disclaimer_acknowledged: true,
+      });
+      if (!recorded.error && recorded.consent) {
+        clearPendingSignupWaiver();
+        setAccountWaiverConsent(recorded.consent);
+        return;
+      }
+    }
+    const latest = await getLatestAccountWaiverConsent();
+    if (!latest.error && latest.consent) {
+      setAccountWaiverConsent(latest.consent);
+    }
+  }, []);
+
   // Check Amplify Gen 3 Auth session on load
   useEffect(() => {
     let active = true;
@@ -201,6 +230,7 @@ export function CareCiteWorkspace() {
           const { circles } = await listUserCircles();
           if (!active) return;
           setUserCircles(circles);
+          await syncAccountWaiverConsent(data.session.user.email);
         }
       } catch {
         // Stay gracefully in public sandbox mode
@@ -212,7 +242,7 @@ export function CareCiteWorkspace() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [syncAccountWaiverConsent]);
 
   function switchToSandbox() {
     setMode("sandbox");
@@ -272,6 +302,7 @@ export function CareCiteWorkspace() {
     }
     setUser(null);
     setUserCircles([]);
+    setAccountWaiverConsent(null);
     switchToSandbox();
     showToast("success", "Signed out. You’re viewing the demo circle.");
   }
@@ -904,8 +935,14 @@ export function CareCiteWorkspace() {
           </div>
         </div>
         <footer className="no-print">
-          <p>CareCite helps families coordinate care. Always confirm treatment changes with a licensed clinician.</p>
-          <p>AWS Amplify Gen 3 · Amazon Bedrock · CiteMem</p>
+          <p>CareCite helps families coordinate care. Not a HIPAA-covered medical record or medical advice — always confirm treatment changes with a licensed clinician.</p>
+          <p className="footer-links">
+            <span>AWS Amplify Gen 3 · Amazon Bedrock · CiteMem</span>
+            <span aria-hidden="true">·</span>
+            <button type="button" className="inline-link" onClick={() => setHipaaModalOpen(true)}>
+              HIPAA Notice &amp; Waiver
+            </button>
+          </p>
         </footer>
       </main>
 
@@ -924,7 +961,19 @@ export function CareCiteWorkspace() {
             <dt>Primary physician</dt><dd>{circle.primary_physician || "Not listed"}</dd>
             <dt>Emergency contact</dt><dd>{circle.emergency_contact || "Not listed"}</dd>
             <dt>Pharmacy</dt><dd>{circle.pharmacy_info || "Not listed"}</dd>
+            {!demo && bundle.waiverConsent && (
+              <>
+                <dt>HIPAA waiver</dt>
+                <dd>
+                  Accepted {shortDate(bundle.waiverConsent.accepted_at)} (v{bundle.waiverConsent.waiver_version}
+                  {bundle.waiverConsent.caregiver_authority_attested ? " · Permission attested" : ""})
+                </dd>
+              </>
+            )}
           </dl>
+          <button type="button" className="text-link" onClick={() => setHipaaModalOpen(true)}>
+            View HIPAA Notice &amp; Liability Waiver <ArrowUpRight size={15} />
+          </button>
         </Modal>
       )}
 
@@ -988,6 +1037,7 @@ export function CareCiteWorkspace() {
             else setPage("Sources");
           }}
           onRecordTourStep={demo ? (step) => setTourDone((prev) => ({ ...prev, [step]: true })) : undefined}
+          onOpenHipaaNotice={() => setHipaaModalOpen(true)}
         />
       )}
 
@@ -1007,6 +1057,7 @@ export function CareCiteWorkspace() {
           onClose={() => setAuthModalOpen(false)}
           onAuthenticated={async (authedUser) => {
             setUser(authedUser);
+            await syncAccountWaiverConsent(authedUser.email);
             const { circles } = await listUserCircles();
             setUserCircles(circles);
             if (circles.length) await handleSelectCloudCircle(circles[0].id);
@@ -1023,6 +1074,7 @@ export function CareCiteWorkspace() {
             const { circle: created, error } = await createPrivateCircle(input);
             if (error || !created) throw new Error(error || "Could not create care circle.");
             await refreshUserCircles(created.id);
+            await syncAccountWaiverConsent(user?.email);
             showToast("success", `Created a private care circle for ${created.patient_name}.`);
           }}
           onSeedSample={async () => {
@@ -1033,6 +1085,12 @@ export function CareCiteWorkspace() {
           }}
         />
       )}
+
+      <HipaaWaiverModal
+        open={hipaaModalOpen}
+        onClose={() => setHipaaModalOpen(false)}
+        recordedConsent={!demo ? (bundle.waiverConsent ?? accountWaiverConsent) : accountWaiverConsent}
+      />
     </>
   );
 }

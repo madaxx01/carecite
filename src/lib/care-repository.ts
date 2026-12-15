@@ -3,6 +3,7 @@
 import { getAmplifyBackend } from "./amplify-client";
 import { buildBasedOnSnapshots } from "./citemem";
 import { createEleanorDemoBundle } from "./demo-data";
+import { HIPAA_WAIVER_VERSION, validateWaiverConsent } from "./legal";
 import type {
   BasedOnSnapshot,
   CareCircle,
@@ -15,6 +16,8 @@ import type {
   HandoffCard,
   ProposedFactChange,
   SourceOrigin,
+  WaiverConsent,
+  WaiverConsentInput,
 } from "./types";
 
 export async function listUserCircles(): Promise<{
@@ -38,7 +41,7 @@ export async function loadCircleBundle(circleId: string): Promise<{
   error: string | null;
 }> {
   const backend = getAmplifyBackend();
-  const [circleRes, sourcesRes, factsRes, handoffRes, guardrailsRes] =
+  const [circleRes, sourcesRes, factsRes, handoffRes, guardrailsRes, waiverRes] =
     await Promise.all([
       backend.from("care_circles").select("*").eq("id", circleId).single(),
       backend
@@ -62,6 +65,13 @@ export async function loadCircleBundle(circleId: string): Promise<{
         .eq("circle_id", circleId)
         .order("created_at", { ascending: false })
         .limit(30),
+      backend
+        .from("waiver_consents")
+        .select("*")
+        .eq("circle_id", circleId)
+        .order("accepted_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
     ]);
 
   if (circleRes.error || !circleRes.data) {
@@ -108,9 +118,60 @@ export async function loadCircleBundle(circleId: string): Promise<{
       facts,
       handoff,
       guardrails: (guardrailsRes.data ?? []) as GuardrailEvent[],
+      waiverConsent: waiverRes.error ? null : ((waiverRes.data as WaiverConsent | null) ?? null),
     },
     error: null,
   };
+}
+
+export async function recordWaiverConsent(
+  input: WaiverConsentInput
+): Promise<{ consent: WaiverConsent | null; error: string | null }> {
+  const version = (input.waiver_version ?? HIPAA_WAIVER_VERSION).trim();
+  const check = validateWaiverConsent({ ...input, waiver_version: version });
+  if (!check.ok) {
+    return { consent: null, error: check.reason };
+  }
+
+  const backend = getAmplifyBackend();
+  const { data, error } = await backend
+    .from("waiver_consents")
+    .insert({
+      circle_id: input.circle_id ?? null,
+      scope: input.scope,
+      waiver_version: version,
+      hipaa_non_covered_acknowledged: input.hipaa_non_covered_acknowledged,
+      caregiver_authority_attested: input.caregiver_authority_attested,
+      medical_disclaimer_acknowledged: input.medical_disclaimer_acknowledged,
+    })
+    .select()
+    .single();
+
+  if (error || !data) {
+    return {
+      consent: null,
+      error: error?.message || "Could not record HIPAA waiver acceptance.",
+    };
+  }
+  return { consent: data as WaiverConsent, error: null };
+}
+
+export async function getLatestAccountWaiverConsent(): Promise<{
+  consent: WaiverConsent | null;
+  error: string | null;
+}> {
+  const backend = getAmplifyBackend();
+  const { data, error } = await backend
+    .from("waiver_consents")
+    .select("*")
+    .order("accepted_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (error) {
+    return { consent: null, error: error.message || String(error.code) };
+  }
+  return { consent: (data as WaiverConsent | null) ?? null, error: null };
 }
 
 export async function createPrivateCircle(input: {
@@ -120,7 +181,23 @@ export async function createPrivateCircle(input: {
   pharmacy_info?: string;
   emergency_contact?: string;
   care_summary?: string;
+  hipaa_non_covered_acknowledged: boolean;
+  caregiver_authority_attested: boolean;
+  medical_disclaimer_acknowledged: boolean;
+  waiver_version?: string;
 }): Promise<{ circle: CareCircle | null; error: string | null }> {
+  const precheck = validateWaiverConsent({
+    scope: "care_circle_create",
+    circle_id: "pending",
+    waiver_version: input.waiver_version ?? HIPAA_WAIVER_VERSION,
+    hipaa_non_covered_acknowledged: input.hipaa_non_covered_acknowledged,
+    caregiver_authority_attested: input.caregiver_authority_attested,
+    medical_disclaimer_acknowledged: input.medical_disclaimer_acknowledged,
+  });
+  if (!precheck.ok) {
+    return { circle: null, error: precheck.reason };
+  }
+
   const backend = getAmplifyBackend();
   const { data, error } = await backend
     .from("care_circles")
@@ -143,6 +220,23 @@ export async function createPrivateCircle(input: {
   }
 
   const circle = data as CareCircle;
+  const { error: consentErr } = await recordWaiverConsent({
+    scope: "care_circle_create",
+    circle_id: circle.id,
+    waiver_version: input.waiver_version ?? HIPAA_WAIVER_VERSION,
+    hipaa_non_covered_acknowledged: input.hipaa_non_covered_acknowledged,
+    caregiver_authority_attested: input.caregiver_authority_attested,
+    medical_disclaimer_acknowledged: input.medical_disclaimer_acknowledged,
+  });
+
+  if (consentErr) {
+    await backend.from("care_circles").delete().eq("id", circle.id);
+    return {
+      circle: null,
+      error: `Could not log required HIPAA waiver acknowledgment: ${consentErr}`,
+    };
+  }
+
   await backend.from("handoff_cards").insert({
     circle_id: circle.id,
     summary_text: `• ${circle.patient_name}'s care ledger is ready. Log a doctor visit note, pharmacy label, or caregiver text to build a quote-backed Shift Handoff Card.`,

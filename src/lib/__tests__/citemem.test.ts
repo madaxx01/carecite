@@ -8,6 +8,7 @@ import {
   verifyVerbatimQuote,
 } from "../citemem";
 import { createEleanorDemoBundle } from "../demo-data";
+import { HIPAA_WAIVER_VERSION, validateWaiverConsent } from "../legal";
 import type { CareFact } from "../types";
 
 describe("CareCite CiteMem Provenance Engine", () => {
@@ -130,5 +131,70 @@ describe("CareCite CiteMem Provenance Engine", () => {
       const check = verifyVerbatimQuote(src.body, fact.evidence_quote);
       assert.equal(check.ok, true, `Quote valid for ${fact.fact_key}`);
     }
+  });
+});
+
+describe("HIPAA Notice & Waiver Consent Invariants", () => {
+  it("accepts valid account signup waiver acknowledgment", () => {
+    const res = validateWaiverConsent({
+      scope: "account_signup",
+      waiver_version: HIPAA_WAIVER_VERSION,
+      hipaa_non_covered_acknowledged: true,
+      caregiver_authority_attested: false,
+      medical_disclaimer_acknowledged: true,
+    });
+    assert.equal(res.ok, true);
+  });
+
+  it("rejects account signup when HIPAA or medical waiver is unchecked", () => {
+    const missingHipaa = validateWaiverConsent({
+      scope: "account_signup",
+      waiver_version: HIPAA_WAIVER_VERSION,
+      hipaa_non_covered_acknowledged: false,
+      caregiver_authority_attested: false,
+      medical_disclaimer_acknowledged: true,
+    });
+    assert.equal(missingHipaa.ok, false);
+
+    const missingMedical = validateWaiverConsent({
+      scope: "account_signup",
+      waiver_version: HIPAA_WAIVER_VERSION,
+      hipaa_non_covered_acknowledged: true,
+      caregiver_authority_attested: false,
+      medical_disclaimer_acknowledged: false,
+    });
+    assert.equal(missingMedical.ok, false);
+  });
+
+  it("requires both circle_id and caregiver authority attestation when creating a private care circle", () => {
+    const missingAuthority = validateWaiverConsent({
+      scope: "care_circle_create",
+      circle_id: "circle-123",
+      waiver_version: HIPAA_WAIVER_VERSION,
+      hipaa_non_covered_acknowledged: true,
+      caregiver_authority_attested: false,
+      medical_disclaimer_acknowledged: true,
+    });
+    assert.equal(missingAuthority.ok, false);
+
+    const missingCircleId = validateWaiverConsent({
+      scope: "care_circle_create",
+      circle_id: "",
+      waiver_version: HIPAA_WAIVER_VERSION,
+      hipaa_non_covered_acknowledged: true,
+      caregiver_authority_attested: true,
+      medical_disclaimer_acknowledged: true,
+    });
+    assert.equal(missingCircleId.ok, false);
+
+    const validCircle = validateWaiverConsent({
+      scope: "care_circle_create",
+      circle_id: "circle-123",
+      waiver_version: HIPAA_WAIVER_VERSION,
+      hipaa_non_covered_acknowledged: true,
+      caregiver_authority_attested: true,
+      medical_disclaimer_acknowledged: true,
+    });
+    assert.equal(validCircle.ok, true);
   });
 });

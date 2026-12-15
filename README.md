@@ -98,6 +98,6 @@ aws amplifygen3 deploy
 
 ---
 
-## Disclaimer
+## Disclaimer & HIPAA Notice
 
-CareCite is a family caregiver coordination and provenance tool. It does not provide medical advice, diagnosis, or treatment recommendations. Always verify medication or care changes with a licensed healthcare professional.
+CareCite is a personal family caregiver coordination and provenance tool. It is **not** a HIPAA-covered entity, Business Associate, or official Electronic Health Record (EHR), and does not provide medical advice, diagnosis, or treatment recommendations. Account creation and private care circle setup require acknowledging the in-app **HIPAA Notice & Liability Waiver** (plus caregiver permission/authority attestation for private care circles), recorded in an append-only Postgres `waiver_consents` table. Always verify medication or care changes with a licensed healthcare professional.
