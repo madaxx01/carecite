@@ -21,9 +21,10 @@ function renderSummaryLineWithCitations(
   line: string,
   onSelectFactKey: (key: string) => void
 ) {
-  const parts = line.split(/(\[[a-z0-9:_-]+\s+rev\s+\d+\])/gi);
+  const normalized = line.replace(/\s+([;,.])/g, "$1").replace(/\s{2,}/g, " ");
+  const parts = normalized.split(/(\s*\[[a-z0-9:_-]+\s+rev\s+\d+\])/gi);
   return parts.map((part, idx) => {
-    const match = part.match(/^\[([a-z0-9:_-]+)\s+rev\s+(\d+)\]$/i);
+    const match = part.trim().match(/^\[([a-z0-9:_-]+)\s+rev\s+(\d+)\]$/i);
     if (!match) {
       return <span key={idx}>{part}</span>;
     }
@@ -180,13 +181,14 @@ export function HandoffCardPanel({
         </div>
         {!empty && (
           <p className="caption">
-            Updated {updated} at{" "}
             <time dateTime={handoff.generated_at} suppressHydrationWarning>
-              {new Date(handoff.generated_at).toLocaleTimeString("en-US", {
-                hour: "numeric", minute: "2-digit", timeZoneName: "short",
-              })}
+              {`Updated ${updated} at ${new Date(handoff.generated_at).toLocaleTimeString("en-US", {
+                hour: "numeric",
+                minute: "2-digit",
+                timeZoneName: "short",
+              })}`}
             </time>
-            {" · "}{count} cited {count === 1 ? "record" : "records"} · {handoff.model_id}
+            {` · ${count} cited ${count === 1 ? "record" : "records"} · ${handoff.model_id}`}
           </p>
         )}
         <p className="caption no-print">Select a citation to see its source and revision history. Refreshing rebuilds the summary with Amazon Bedrock.</p>

@@ -1,7 +1,7 @@
 import { generateText } from "ai";
 import { z } from "zod";
 import { getBedrockModel, getBedrockModelId } from "@/lib/bedrock";
-import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { checkRateLimitWithGlobalCap, getClientIp } from "@/lib/rate-limit";
 
 const HandoffFactSchema = z.object({
   fact_key: z.string(),
@@ -41,12 +41,20 @@ function parseJson(text: string): unknown {
 
 export async function POST(request: Request) {
   const ip = getClientIp(request);
-  const limit = checkRateLimit(`handoff:${ip}`, 30, 60 * 60 * 1000);
+  const limit = checkRateLimitWithGlobalCap({
+    ipKey: `handoff:ip:${ip}`,
+    globalKey: "handoff:global",
+    perIpMax: 60,
+    globalMax: 300,
+    windowMs: 60 * 60 * 1000,
+  });
   if (!limit.allowed) {
     return Response.json(
       {
         error:
-          "Demo AI rate limit reached for this hour (30 requests/hr). Please try again shortly.",
+          limit.reason === "global"
+            ? "Demo AI hourly capacity reached. Please try again shortly."
+            : "Demo AI rate limit reached for this hour (60 requests/hr). Please try again shortly.",
       },
       { status: 429 }
     );
@@ -103,12 +111,20 @@ Return ONLY the JSON object.`;
     });
 
     const parsed = HandoffOutputSchema.parse(parseJson(text));
+    const cleanSummaryLines = parsed.summary_lines
+      .map((line) =>
+        line
+          .replace(/\s+([;,.])/g, "$1")
+          .replace(/\s{2,}/g, " ")
+          .trim()
+      )
+      .filter((line) => line.length > 0);
     const cleanAlerts = parsed.critical_alerts
       .map((a) => a.replace(/\s*\[[a-z0-9:_-]+\s+rev\s+\d+\]/gi, "").trim())
       .filter((a) => a.length > 0);
     return Response.json({
       model_id: modelId,
-      summary_text: parsed.summary_lines.join("\n"),
+      summary_text: cleanSummaryLines.join("\n"),
       critical_alerts: cleanAlerts,
       generated_at: new Date().toISOString(),
     });

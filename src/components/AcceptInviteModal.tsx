@@ -35,6 +35,7 @@ export function AcceptInviteModal({
   const [preview, setPreview] = useState<CircleInvitePreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [waiverAccepted, setWaiverAccepted] = useState(false);
+  const [authorityAttested, setAuthorityAttested] = useState(false);
   const [waiverModalOpen, setWaiverModalOpen] = useState(false);
 
   useEffect(() => {
@@ -69,7 +70,7 @@ export function AcceptInviteModal({
   if (!inviteCode) return null;
 
   async function handleJoin() {
-    if (!inviteCode || !waiverAccepted) return;
+    if (!inviteCode || !waiverAccepted || !authorityAttested) return;
     setJoining(true);
     setError(null);
     try {
@@ -78,6 +79,7 @@ export function AcceptInviteModal({
         waiverVersion: HIPAA_WAIVER_VERSION,
         hipaaAcknowledged: waiverAccepted,
         medicalAcknowledged: waiverAccepted,
+        caregiverAuthorityAttested: authorityAttested,
       });
       if (joinErr || !result) {
         setError(joinErr || "Could not join care circle.");
@@ -161,7 +163,7 @@ export function AcceptInviteModal({
                   Joining as <strong>{user.name || user.email}</strong>
                 </p>
                 <div className="consent-box">
-                  <p className="consent-heading">Required before joining</p>
+                  <p className="consent-heading">Required privacy &amp; authorization acknowledgments</p>
                   <label className="consent-check">
                     <input
                       type="checkbox"
@@ -183,12 +185,25 @@ export function AcceptInviteModal({
                       circle.
                     </span>
                   </label>
+                  <label className="consent-check">
+                    <input
+                      type="checkbox"
+                      checked={authorityAttested}
+                      disabled={joining}
+                      onChange={(e) => setAuthorityAttested(e.target.checked)}
+                    />
+                    <span>
+                      I confirm I am authorized by the patient or circle owner (as a caregiver,
+                      family member, or healthcare proxy) to view and coordinate{" "}
+                      <strong>{preview.patient_name}</strong>&apos;s care notes here.
+                    </span>
+                  </label>
                 </div>
                 <div className="button-row">
                   <button
                     type="button"
                     className="btn primary"
-                    disabled={joining || !waiverAccepted}
+                    disabled={joining || !waiverAccepted || !authorityAttested}
                     onClick={handleJoin}
                   >
                     <UserPlus size={16} /> {joining ? "Joining…" : `Join ${preview.patient_name}’s circle`}

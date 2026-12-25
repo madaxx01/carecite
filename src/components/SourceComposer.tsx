@@ -20,6 +20,7 @@ interface SourceComposerProps {
   onClose: () => void;
   initialScenario?: DemoScenarioPreset;
   demo: boolean;
+  circleId?: string | null;
   defaultAuthorName?: string;
   canOverrideVerified?: boolean;
   onCommitSourceAndFacts: (payload: {
@@ -47,6 +48,7 @@ export function SourceComposer({
   existingFacts,
   initialScenario,
   demo,
+  circleId,
   defaultAuthorName,
   canOverrideVerified = true,
   onClose,
@@ -137,6 +139,7 @@ export function SourceComposer({
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
+          circleId: !demo && circleId ? circleId : undefined,
           sourceBody: body.trim(),
           sourceOrigin: origin,
           authorName: authorName.trim() || "Family Caregiver",

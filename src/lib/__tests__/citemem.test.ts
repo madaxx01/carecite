@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  applyQuoteRepairsByIndex,
   buildBasedOnSnapshots,
   computeStaleDiffs,
   evaluateProposals,
@@ -9,8 +10,9 @@ import {
 } from "../citemem";
 import { createEleanorDemoBundle } from "../demo-data";
 import { HIPAA_WAIVER_VERSION, validateWaiverConsent } from "../legal";
+import { checkRateLimitWithGlobalCap, clearRateLimitBuckets } from "../rate-limit";
 import { canManageMembers, canVerifyRecords, canWriteToCircle } from "../roles";
-import type { CareFact } from "../types";
+import type { CareFact, ProposedFactChange } from "../types";
 
 describe("CareCite CiteMem Provenance Engine", () => {
   it("normalizes category + title into stable fact keys", () => {
@@ -38,6 +40,98 @@ describe("CareCite CiteMem Provenance Engine", () => {
       "Take Lisinopril 10 mg every morning"
     );
     assert.equal(paraphrased.ok, false);
+
+    // 2-char floor allows concise dosage quotes ("5mg", "2g") while rejecting 1-char noise
+    const dosageBody = "Reduce Lisinopril to 5mg daily and potassium to 2g.";
+    assert.equal(verifyVerbatimQuote(dosageBody, "5mg").ok, true);
+    assert.equal(verifyVerbatimQuote(dosageBody, "2g").ok, true);
+    assert.equal(verifyVerbatimQuote(dosageBody, "5").ok, false);
+  });
+
+  it("merges bounded quote repairs by index without dropping or altering valid proposals", () => {
+    const sourceBody =
+      "Reduce Lisinopril to 5mg once daily. Keep Eliquis 5mg twice daily unchanged.";
+    const original: ProposedFactChange[] = [
+      {
+        fact_key: "med:lisinopril",
+        category: "medication",
+        title: "Lisinopril",
+        value_text: "5mg once daily",
+        status: "active",
+        evidence_quote: "Lower Lisinopril to 5 mg daily", // paraphrased -> fails turn 1
+      },
+      {
+        fact_key: "med:eliquis",
+        category: "medication",
+        title: "Eliquis",
+        value_text: "5mg twice daily unchanged",
+        status: "active",
+        evidence_quote: "Keep Eliquis 5mg twice daily unchanged.", // valid turn 1
+      },
+    ];
+
+    const turn1 = evaluateProposals({
+      sourceBody,
+      sourceOrigin: "portal_summary",
+      existingCurrentFacts: [],
+      proposals: original,
+    });
+    assert.deepEqual(turn1.quoteFailureIndices, [0]);
+    assert.equal(turn1.accepted.length, 1);
+
+    // Repair returns only index 0 (and even tries to tamper with index 1, which must be ignored)
+    const { proposals: merged, repairedIndices } = applyQuoteRepairsByIndex(
+      original,
+      new Set(turn1.quoteFailureIndices),
+      [
+        { index: 0, evidence_quote: "Reduce Lisinopril to 5mg once daily." },
+        { index: 1, evidence_quote: "SHOULD_BE_IGNORED" },
+      ]
+    );
+
+    assert.equal(merged.length, 2);
+    assert.equal(merged[1].evidence_quote, "Keep Eliquis 5mg twice daily unchanged.");
+    assert.deepEqual([...repairedIndices], [0]);
+
+    const turn2 = evaluateProposals({
+      sourceBody,
+      sourceOrigin: "portal_summary",
+      existingCurrentFacts: [],
+      proposals: merged,
+      repairedIndices,
+    });
+    assert.equal(turn2.accepted.length, 2);
+    assert.equal(turn2.accepted[0].repaired, true);
+    assert.equal(turn2.accepted[1].repaired, undefined);
+  });
+
+  it("deterministically resolves duplicate current facts in favor of highest revision / verified", () => {
+    const demo = createEleanorDemoBundle();
+    const verifiedEliquis = demo.facts.find((f) => f.fact_key === "med:eliquis")!;
+    const rogueUnverifiedSameRev: CareFact = {
+      ...verifiedEliquis,
+      id: "rogue-eliquis",
+      status: "active",
+    };
+
+    const res = evaluateProposals({
+      sourceBody: "I think Mom stopped taking Eliquis yesterday?",
+      sourceOrigin: "caregiver_text",
+      // Put unverified last in array to prove verified lock is still deterministically enforced
+      existingCurrentFacts: [verifiedEliquis, rogueUnverifiedSameRev],
+      proposals: [
+        {
+          fact_key: "med:eliquis",
+          category: "medication",
+          title: "Eliquis (Apixaban)",
+          value_text: "Possibly stopped",
+          status: "tentative",
+          evidence_quote: "Mom stopped taking Eliquis yesterday",
+        },
+      ],
+    });
+    assert.equal(res.conflicts.length, 1);
+    assert.equal(res.accepted.length, 0);
   });
 
   it("blocks casual sibling texts from overwriting caregiver-verified orders", () => {
@@ -199,8 +293,18 @@ describe("HIPAA Notice & Waiver Consent Invariants", () => {
     assert.equal(validCircle.ok, true);
   });
 
-  it("validates care_circle_join waiver without requiring owner authority attestation", () => {
+  it("requires caregiver authority attestation when joining a care circle via invite", () => {
     const validJoin = validateWaiverConsent({
+      scope: "care_circle_join",
+      circle_id: "circle-123",
+      waiver_version: HIPAA_WAIVER_VERSION,
+      hipaa_non_covered_acknowledged: true,
+      caregiver_authority_attested: true,
+      medical_disclaimer_acknowledged: true,
+    });
+    assert.equal(validJoin.ok, true);
+
+    const missingAuthorityJoin = validateWaiverConsent({
       scope: "care_circle_join",
       circle_id: "circle-123",
       waiver_version: HIPAA_WAIVER_VERSION,
@@ -208,17 +312,71 @@ describe("HIPAA Notice & Waiver Consent Invariants", () => {
       caregiver_authority_attested: false,
       medical_disclaimer_acknowledged: true,
     });
-    assert.equal(validJoin.ok, true);
+    assert.equal(missingAuthorityJoin.ok, false);
 
     const missingHipaaJoin = validateWaiverConsent({
       scope: "care_circle_join",
       circle_id: "circle-123",
       waiver_version: HIPAA_WAIVER_VERSION,
       hipaa_non_covered_acknowledged: false,
-      caregiver_authority_attested: false,
+      caregiver_authority_attested: true,
       medical_disclaimer_acknowledged: true,
     });
     assert.equal(missingHipaaJoin.ok, false);
+  });
+});
+
+describe("Bounded Per-IP + Global Rate Limiter", () => {
+  it("enforces both per-IP and global ceilings cleanly", () => {
+    clearRateLimitBuckets();
+    const first = checkRateLimitWithGlobalCap({
+      ipKey: "test:ip:1.1.1.1",
+      globalKey: "test:global",
+      perIpMax: 2,
+      globalMax: 3,
+      windowMs: 60_000,
+    });
+    assert.equal(first.allowed, true);
+
+    const second = checkRateLimitWithGlobalCap({
+      ipKey: "test:ip:1.1.1.1",
+      globalKey: "test:global",
+      perIpMax: 2,
+      globalMax: 3,
+      windowMs: 60_000,
+    });
+    assert.equal(second.allowed, true);
+
+    const ipBlocked = checkRateLimitWithGlobalCap({
+      ipKey: "test:ip:1.1.1.1",
+      globalKey: "test:global",
+      perIpMax: 2,
+      globalMax: 3,
+      windowMs: 60_000,
+    });
+    assert.equal(ipBlocked.allowed, false);
+    assert.equal(ipBlocked.reason, "ip");
+
+    // Different IP gets the last slot before global cap triggers
+    const thirdGlobal = checkRateLimitWithGlobalCap({
+      ipKey: "test:ip:2.2.2.2",
+      globalKey: "test:global",
+      perIpMax: 2,
+      globalMax: 3,
+      windowMs: 60_000,
+    });
+    assert.equal(thirdGlobal.allowed, true);
+
+    const globalBlocked = checkRateLimitWithGlobalCap({
+      ipKey: "test:ip:3.3.3.3",
+      globalKey: "test:global",
+      perIpMax: 2,
+      globalMax: 3,
+      windowMs: 60_000,
+    });
+    assert.equal(globalBlocked.allowed, false);
+    assert.equal(globalBlocked.reason, "global");
+    clearRateLimitBuckets();
   });
 });
 

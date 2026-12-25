@@ -1,5 +1,5 @@
 import { buildBasedOnSnapshots, verifyVerbatimQuote } from "./citemem";
-import type { CareCircleBundle, CareFact, CareSource, SourceOrigin } from "./types";
+import type { CareCircleBundle, CareFact, CareSource, GuardrailEvent, SourceOrigin } from "./types";
 
 const DEMO_CIRCLE_ID = "00000000-0000-4000-8000-000000000001";
 
@@ -266,6 +266,47 @@ export function createEleanorDemoBundle(): CareCircleBundle {
     updated_at: "2026-12-10T15:00:00Z",
   };
 
+  const guardrails: GuardrailEvent[] = [
+    {
+      id: "40000000-0000-4000-8000-000000000001",
+      circle_id: DEMO_CIRCLE_ID,
+      event_type: "quote_gate_blocked",
+      proposed_fact_key: "med:lisinopril",
+      proposed_claim: "Lisinopril: Increase dosage to 20mg daily",
+      proposed_quote: "Doctor suggested doubling the blood pressure pill.",
+      reason:
+        "Quote does not appear verbatim inside the logged source message. Paraphrases and AI hallucinations are blocked by the CiteMem Quote Gate.",
+      source_id: sources[3].id,
+      created_at: "2026-12-10T14:52:00Z",
+    },
+    {
+      id: "40000000-0000-4000-8000-000000000002",
+      circle_id: DEMO_CIRCLE_ID,
+      event_type: "verified_lock_blocked",
+      proposed_fact_key: "med:eliquis",
+      proposed_claim: "Eliquis (Apixaban): Skip evening dose if fatigued",
+      proposed_quote: "Mom takes her morning pills at 8:00 AM with warm oatmeal",
+      reason:
+        'Verified Lock active on "Eliquis (Apixaban)" (rev 1). Informal caregiver texts or tentative guesses cannot overwrite a verified record without explicit caregiver confirmation.',
+      source_id: sources[2].id,
+      created_at: "2026-12-08T14:26:00Z",
+    },
+    {
+      id: "40000000-0000-4000-8000-000000000003",
+      circle_id: DEMO_CIRCLE_ID,
+      event_type: "self_repaired",
+      proposed_fact_key: "med:metoprolol-er",
+      proposed_claim:
+        "Metoprolol Succinate ER: 25mg once daily with morning meal; hold & call if pulse < 55 bpm",
+      proposed_quote:
+        "Hold and call prescriber if resting pulse is under 55 bpm or patient feels dizzy.",
+      reason:
+        "Initial LLM extraction paraphrased the pulse hold threshold; CiteMem index-preserving self-repair recovered the exact verbatim substring from the pharmacy label.",
+      source_id: sources[1].id,
+      created_at: "2026-12-03T18:15:00Z",
+    },
+  ];
+
   return {
     circle: {
       id: DEMO_CIRCLE_ID,
@@ -281,6 +322,6 @@ export function createEleanorDemoBundle(): CareCircleBundle {
     sources,
     facts,
     handoff,
-    guardrails: [],
+    guardrails,
   };
 }

@@ -14,10 +14,40 @@ const fraunces = Fraunces({
   weight: ["500", "600", "700"],
 });
 
+const SITE_URL = "https://carecite.amplify.app";
+const SITE_TITLE = "CareCite — Quote-Backed Family Caregiver Handoff & Safety Ledger";
+const SITE_DESCRIPTION =
+  "Stop 2:00 AM medication errors with a Postgres-enforced verbatim quote gate, caregiver Verified Locks, and an ER Handoff Card that flips STALE atomically when records change.";
+
 export const metadata: Metadata = {
-  title: "CareCite — Family care ledger & handoff",
-  description:
-    "Organize care records, check the original quotes behind each update and prepare a handoff card for the next caregiver.",
+  metadataBase: new URL(SITE_URL),
+  title: SITE_TITLE,
+  description: SITE_DESCRIPTION,
+  applicationName: "CareCite",
+  alternates: {
+    canonical: "/",
+  },
+  openGraph: {
+    type: "website",
+    url: SITE_URL,
+    siteName: "CareCite",
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    images: [
+      {
+        url: "/og-image.png",
+        width: 1200,
+        height: 630,
+        alt: "CareCite — Quote-Backed Family Caregiver Handoff & Safety Ledger",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    images: ["/og-image.png"],
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

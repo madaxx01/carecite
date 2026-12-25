@@ -420,19 +420,9 @@ export async function commitFactToPostgres(params: {
 
   const nextRevision = existingFact ? existingFact.revision + 1 : 1;
 
-  if (existingFact) {
-    const { error: updErr } = await backend
-      .from("care_facts")
-      .update({ is_current: false })
-      .eq("id", existingFact.id);
-    if (updErr) {
-      return {
-        fact: null,
-        error: updErr.message || "Failed to supersede previous revision.",
-      };
-    }
-  }
-
+  // Postgres BEFORE INSERT trigger (trg_care_facts_enforce_supersede) atomically
+  // enforces the Verified Lock and flips the prior current revision to is_current = false
+  // inside the same transaction as this INSERT.
   const { data, error } = await backend
     .from("care_facts")
     .insert({
@@ -471,14 +461,8 @@ export async function updateFactStatusInPostgres(params: {
   const backend = getAmplifyBackend();
   const { fact, nextStatus, verifiedBy } = params;
 
-  const { error: updErr } = await backend
-    .from("care_facts")
-    .update({ is_current: false })
-    .eq("id", fact.id);
-  if (updErr) {
-    return { fact: null, error: updErr.message || "Failed to update revision." };
-  }
-
+  // Postgres BEFORE INSERT trigger atomically enforces the Verified Lock and
+  // supersedes the prior current revision inside the same transaction.
   const { data, error } = await backend
     .from("care_facts")
     .insert({
@@ -704,6 +688,7 @@ export async function acceptCircleInvite(params: {
   waiverVersion?: string;
   hipaaAcknowledged: boolean;
   medicalAcknowledged: boolean;
+  caregiverAuthorityAttested: boolean;
 }): Promise<{
   result: {
     circle_id: string;
@@ -719,7 +704,7 @@ export async function acceptCircleInvite(params: {
     circle_id: "invite",
     waiver_version: version,
     hipaa_non_covered_acknowledged: params.hipaaAcknowledged,
-    caregiver_authority_attested: false,
+    caregiver_authority_attested: params.caregiverAuthorityAttested,
     medical_disclaimer_acknowledged: params.medicalAcknowledged,
   });
   if (!check.ok) {
@@ -732,6 +717,7 @@ export async function acceptCircleInvite(params: {
     p_waiver_version: version,
     p_hipaa_acknowledged: params.hipaaAcknowledged,
     p_medical_acknowledged: params.medicalAcknowledged,
+    p_caregiver_authority_attested: params.caregiverAuthorityAttested,
   });
 
   if (error) {

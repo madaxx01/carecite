@@ -33,6 +33,8 @@ export function normalizeFactKey(category: FactCategory, rawKeyOrTitle: string):
   return `${prefix}:${cleaned || "item"}`;
 }
 
+export const MIN_QUOTE_LENGTH = 2;
+
 /**
  * CiteMem Invariant #1: Fail-Closed Verbatim Substring Quote Gate.
  * Every stored fact MUST cite an exact character-for-character substring of its source body.
@@ -42,10 +44,10 @@ export function verifyVerbatimQuote(
   evidenceQuote: string
 ): { ok: true; start: number; end: number } | { ok: false; reason: string } {
   const trimmed = evidenceQuote.trim();
-  if (trimmed.length < 4) {
+  if (trimmed.length < MIN_QUOTE_LENGTH) {
     return {
       ok: false,
-      reason: "Evidence quote must be at least 4 characters long.",
+      reason: `Evidence quote must be at least ${MIN_QUOTE_LENGTH} characters long.`,
     };
   }
   const index = sourceBody.indexOf(evidenceQuote);
@@ -106,6 +108,49 @@ export function checkVerifiedLock(params: {
   return { blocked: false };
 }
 
+export interface QuoteRepairPatch {
+  index: number;
+  evidence_quote: string;
+}
+
+/**
+ * Merge index-keyed quote repairs back onto the original proposal list without
+ * dropping or mutating any previously-valid proposal. Returns the merged list
+ * and the exact set of indices whose evidence_quote was updated.
+ */
+export function applyQuoteRepairsByIndex(
+  originalProposals: ProposedFactChange[],
+  failedIndices: Set<number>,
+  repairs: QuoteRepairPatch[]
+): { proposals: ProposedFactChange[]; repairedIndices: Set<number> } {
+  const repairByIndex = new Map<number, string>();
+  for (const patch of repairs) {
+    if (
+      Number.isInteger(patch.index) &&
+      failedIndices.has(patch.index) &&
+      typeof patch.evidence_quote === "string" &&
+      patch.evidence_quote.trim().length > 0
+    ) {
+      repairByIndex.set(patch.index, patch.evidence_quote.trim());
+    }
+  }
+
+  const repairedIndices = new Set<number>();
+  const merged = originalProposals.map((proposal, index) => {
+    const fixedQuote = repairByIndex.get(index);
+    if (!fixedQuote) {
+      return proposal;
+    }
+    repairedIndices.add(index);
+    return {
+      ...proposal,
+      evidence_quote: fixedQuote,
+    };
+  });
+
+  return { proposals: merged, repairedIndices };
+}
+
 /**
  * Evaluate a batch of proposed changes against CiteMem's fail-closed invariants.
  */
@@ -115,35 +160,54 @@ export function evaluateProposals(params: {
   existingCurrentFacts: CareFact[];
   proposals: ProposedFactChange[];
   allowVerifiedOverride?: boolean;
+  repairedIndices?: Set<number>;
 }): {
   accepted: VerifiedProposalResult[];
   conflicts: VerifiedProposalResult[];
   blocked: BlockedProposalResult[];
+  quoteFailureIndices: number[];
 } {
-  const { sourceBody, sourceOrigin, existingCurrentFacts, proposals, allowVerifiedOverride } =
-    params;
+  const {
+    sourceBody,
+    sourceOrigin,
+    existingCurrentFacts,
+    proposals,
+    allowVerifiedOverride,
+    repairedIndices,
+  } = params;
 
   const byKey = new Map<string, CareFact>();
   for (const fact of existingCurrentFacts) {
-    if (fact.is_current) {
-      byKey.set(fact.fact_key.toLowerCase(), fact);
+    if (!fact.is_current) continue;
+    const key = fact.fact_key.toLowerCase();
+    const prev = byKey.get(key);
+    if (
+      !prev ||
+      fact.revision > prev.revision ||
+      (fact.revision === prev.revision && fact.status === "verified" && prev.status !== "verified")
+    ) {
+      byKey.set(key, fact);
     }
   }
 
   const accepted: VerifiedProposalResult[] = [];
   const conflicts: VerifiedProposalResult[] = [];
   const blocked: BlockedProposalResult[] = [];
+  const quoteFailureIndices: number[] = [];
 
-  for (const raw of proposals) {
+  for (let index = 0; index < proposals.length; index += 1) {
+    const raw = proposals[index];
     const normalizedKey = normalizeFactKey(raw.category, raw.fact_key || raw.title);
     const proposal: ProposedFactChange = {
       ...raw,
       fact_key: normalizedKey,
       evidence_quote: raw.evidence_quote.trim(),
     };
+    const wasRepaired = Boolean(repairedIndices?.has(index));
 
     const quoteCheck = verifyVerbatimQuote(sourceBody, proposal.evidence_quote);
     if (!quoteCheck.ok) {
+      quoteFailureIndices.push(index);
       blocked.push({
         proposal,
         event_type: "quote_gate_blocked",
@@ -165,6 +229,7 @@ export function evaluateProposals(params: {
         proposal,
         quote_start: quoteCheck.start,
         quote_end: quoteCheck.end,
+        repaired: wasRepaired || undefined,
         conflict: {
           existing_fact_id: existing.id,
           existing_revision: existing.revision,
@@ -191,10 +256,11 @@ export function evaluateProposals(params: {
       proposal: { ...proposal, status: safeStatus },
       quote_start: quoteCheck.start,
       quote_end: quoteCheck.end,
+      repaired: wasRepaired || undefined,
     });
   }
 
-  return { accepted, conflicts, blocked };
+  return { accepted, conflicts, blocked, quoteFailureIndices };
 }
 
 /**

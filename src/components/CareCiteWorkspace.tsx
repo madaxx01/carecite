@@ -47,7 +47,8 @@ import { MembersModal } from "./MembersModal";
 import { NewCircleModal } from "./NewCircleModal";
 import { SourceComposer } from "./SourceComposer";
 
-const SANDBOX_STORAGE_KEY = "carecite_eleanor_sandbox_v1";
+const SANDBOX_STORAGE_KEY = "carecite_eleanor_sandbox_v2";
+const DEMO_VIDEO_URL = "https://youtu.be/b_sUeWj-e9Q";
 
 interface AuthUser {
   id: string;
@@ -91,6 +92,7 @@ export function CareCiteWorkspace() {
   const [expanded, setExpanded] = useState(false);
   const [newCircleModalOpen, setNewCircleModalOpen] = useState(false);
   const [hipaaModalOpen, setHipaaModalOpen] = useState(false);
+  const [explainerDismissed, setExplainerDismissed] = useState(false);
   const [accountWaiverConsent, setAccountWaiverConsent] = useState<WaiverConsent | null>(null);
   const [pendingInviteCode, setPendingInviteCode] = useState<string | null>(null);
 
@@ -741,6 +743,10 @@ export function CareCiteWorkspace() {
   const sortedSources = [...sources].sort((a, b) => Date.parse(b.observed_at) - Date.parse(a.observed_at));
   const verifiedCount = facts.filter((f) => f.is_current && f.status === "verified").length;
   const recordCount = facts.filter((f) => f.is_current).length;
+  const quoteGateCount = guardrails.filter((g) => g.event_type === "quote_gate_blocked").length;
+  const verifiedLockCount = guardrails.filter((g) => g.event_type === "verified_lock_blocked").length;
+  const selfRepairedCount = guardrails.filter((g) => g.event_type === "self_repaired").length;
+  const blockedTotal = quoteGateCount + verifiedLockCount;
   const busy = refreshingHandoff || loadingCloud || statusMutating;
 
   const tour = [
@@ -807,6 +813,81 @@ export function CareCiteWorkspace() {
       </header>
 
       <main className="shell">
+        {demo && !expanded && !explainerDismissed && (
+          <section className="explainer no-print" aria-label="About CareCite">
+            <div className="explainer-copy">
+              <p className="explainer-eyebrow">Quote-backed caregiver handoff ledger · Interactive sandbox</p>
+              <h2 className="explainer-title">Stop 2:00 AM medication errors before they happen.</h2>
+              <p className="explainer-text">
+                Family caregivers coordinate across scattered texts, portal printouts, and pharmacy labels—where ordinary AI summaries hallucinate, casual texts overwrite doctor orders, and pinned ER cards go silently stale. CareCite enforces a fail-closed verbatim quote gate and Verified Lock in Postgres, and atomically flips the Shift Handoff &amp; ER Card to <strong>STALE</strong> in the same transaction whenever any underlying fact changes. Explore Eleanor Vance&apos;s fictional sandbox below, watch the 2-minute walkthrough, or sign in to create a private care circle.
+              </p>
+              <div className="explainer-actions">
+                <a
+                  href={DEMO_VIDEO_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn primary"
+                >
+                  <CirclePlay size={16} /> Watch demo video (2m 17s) <ArrowUpRight size={15} />
+                </a>
+                <button className="btn" onClick={() => setPanel("tour")}>
+                  4-step judge tour
+                </button>
+                <button
+                  className="btn"
+                  onClick={() => (user ? setNewCircleModalOpen(true) : setAuthModalOpen(true))}
+                  disabled={!authChecked || busy}
+                >
+                  {user ? "Create private circle" : "Sign in / private circle"}
+                </button>
+              </div>
+            </div>
+            <div className="explainer-receipts">
+              <div className="receipts-head">
+                <span className="receipts-label"><ShieldCheck size={16} /> CiteMem safety receipts</span>
+                <button
+                  type="button"
+                  className="icon-button explainer-dismiss"
+                  aria-label="Hide intro banner"
+                  title="Hide intro banner"
+                  onClick={() => setExplainerDismissed(true)}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+              <div className="receipt-stats">
+                <button type="button" className="receipt-stat" onClick={() => { setPage("Safety log"); }}>
+                  <strong>{quoteGateCount}</strong>
+                  <span>Hallucinations blocked</span>
+                </button>
+                <button type="button" className="receipt-stat" onClick={() => { setPage("Safety log"); }}>
+                  <strong>{verifiedLockCount}</strong>
+                  <span>Verified locks held</span>
+                </button>
+                <button type="button" className="receipt-stat" onClick={() => { setPage("Safety log"); }}>
+                  <strong>{selfRepairedCount}</strong>
+                  <span>Quotes self-repaired</span>
+                </button>
+              </div>
+              <div className="receipt-actions">
+                <button
+                  type="button"
+                  className="text-link"
+                  onClick={() => addSource(DEMO_SCENARIOS[2])}
+                >
+                  Simulate hallucination block <ArrowRight size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="text-link"
+                  onClick={() => setPage("Safety log")}
+                >
+                  Inspect {guardrails.length} receipts <ArrowRight size={14} />
+                </button>
+              </div>
+            </div>
+          </section>
+        )}
         <section className="profile no-print">
           <Landscape />
           {demo ? <EleanorPortrait /> : (
@@ -956,6 +1037,41 @@ export function CareCiteWorkspace() {
               onRefresh={handleRefreshHandoff}
               onSelectFactKey={openFactInspector}
             />
+            {!expanded && (
+              <section className="panel guardrails-card no-print">
+                <div className="panel-heading">
+                  <h2><ShieldCheck size={22} /> Safety receipts</h2>
+                  <button className="text-link" onClick={() => { setPage("Safety log"); window.scrollTo(0, 0); }}>
+                    View log <ArrowRight size={15} />
+                  </button>
+                </div>
+                <p className="caption guardrails-summary">
+                  {blockedTotal > 0
+                    ? `${blockedTotal} unsafe ${blockedTotal === 1 ? "write" : "writes"} blocked · ${selfRepairedCount} ${selfRepairedCount === 1 ? "quote" : "quotes"} self-repaired`
+                    : "All proposed updates passed verbatim quote & Verified Lock checks."}
+                </p>
+                <div className="guardrail-pills">
+                  <button type="button" className="guardrail-pill blocked" onClick={() => setPage("Safety log")}>
+                    <strong>{quoteGateCount}</strong> Quote gate
+                  </button>
+                  <button type="button" className="guardrail-pill locked" onClick={() => setPage("Safety log")}>
+                    <strong>{verifiedLockCount}</strong> Verified lock
+                  </button>
+                  <button type="button" className="guardrail-pill repaired" onClick={() => setPage("Safety log")}>
+                    <strong>{selfRepairedCount}</strong> Self-repaired
+                  </button>
+                </div>
+                {demo && (
+                  <button
+                    type="button"
+                    className="btn guardrails-test-btn"
+                    onClick={() => addSource(DEMO_SCENARIOS[2])}
+                  >
+                    <ShieldAlert size={15} /> Test Quote Gate live
+                  </button>
+                )}
+              </section>
+            )}
             {!expanded && page !== "Sources" && sources.length > 0 && (
               <section className="panel recent no-print">
                 <div className="panel-heading">
@@ -1089,6 +1205,7 @@ export function CareCiteWorkspace() {
       {panel === "composer" && (
         <SourceComposer
           demo={demo}
+          circleId={!demo ? activeCircleId : null}
           initialScenario={scenario}
           existingFacts={facts}
           defaultAuthorName={!demo ? (user?.name || user?.email || "") : undefined}

@@ -80,11 +80,13 @@ export function validateWaiverConsent(
         reason: "A care circle ID is required to record circle-level consent.",
       };
     }
-    if (input.scope === "care_circle_create" && !input.caregiver_authority_attested) {
+    if (!input.caregiver_authority_attested) {
       return {
         ok: false,
         reason:
-          "You must confirm you are the patient, have the patient's permission, or hold legal authority (such as a healthcare proxy or POA) before creating a private care circle.",
+          input.scope === "care_circle_create"
+            ? "You must confirm you are the patient, have the patient's permission, or hold legal authority (such as a healthcare proxy or POA) before creating a private care circle."
+            : "You must confirm you are authorized by the patient or circle owner to participate in coordinating this person's care before joining.",
       };
     }
   }
